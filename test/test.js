@@ -7,7 +7,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
-import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, cleanCorrection, parseLines } from "../lib/ai.js";
+import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, readVerdicts, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
 import { openTransfer, rank } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
@@ -248,4 +248,9 @@ test("le PDF garde des couleurs claires en thème sombre", () => {
   const deck = { name: "X", total: 1, parts: [{ titre: "T", resume: "R", points: [], definitions: [], cartes: [], quiz: [], exercices: [] }] };
   assert.doesNotMatch(toHTML(deck, { print: true }), /scheme:dark|light dark/);
   assert.match(toHTML(deck), /scheme:dark/);
+});
+
+test("lit la relecture des phrases à corriger", () => {
+  assert.deepEqual(readVerdicts("1. FAUSSE\n**2** : MÊME\n3 fausse", 3).verdicts, ["FAUSSE", "MEME", "FAUSSE"]);
+  assert.throws(() => readVerdicts("1. FAUSSE", 2), /phrase 2/);
 });
