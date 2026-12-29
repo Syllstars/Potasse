@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
-import { clean, cleanCorrection } from "../lib/ai.js";
+import { clean, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
 import { openTransfer } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
 import { withOCR, readImage } from "../lib/ocr.js";
-import { toHTML } from "../lib/export.js";
+import { toHTML, toPhone } from "../lib/export.js";
 
 const at = (f) => new URL(f, import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
 const all = ({ pages }) => pages.map((p) => p.text).join("\n");
@@ -29,7 +29,7 @@ test("lit chaque format", async () => {
 });
 
 test("refuse clairement ce qu'il ne sait pas lire", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exopont-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "potasse-"));
   const file = (name, content) => { const f = path.join(dir, name); fs.writeFileSync(f, content); return f; };
   await assert.rejects(extract(file("vieux.ppt", Buffer.from("d0cf11e0a1b11ae1", "hex"))), /\.pptx/);
   await assert.rejects(extract(file("film.mp4", "x")), /non pris en charge/);
@@ -54,6 +54,11 @@ test("découpe sans rien perdre", () => {
   assert.ok(parts.every((p) => p.text.length < 6000));
   assert.equal(parts.map((p) => p.text).join(" ").match(/Phrase/g).length, 1800);
   assert.deepEqual([parts[0].from, parts.at(-1).to], [1, 9]);
+  // Un cours découpé plus fin par une ancienne version se regroupe sans rien perdre.
+  const again = chunk(chunk(pages, 2500), 7000);
+  assert.ok(again.length < chunk(pages, 2500).length);
+  assert.equal(again.map((p) => p.text).join(" ").match(/Phrase/g).length, 1800);
+  assert.deepEqual([again[0].from, again.at(-1).to], [1, 9]);
 });
 
 const source = fs.readFileSync(at("cours.md"), "utf8");
@@ -85,15 +90,21 @@ test("la correction ne croit pas l'IA sur parole", () => {
   assert.equal(r.note, 1);
 });
 
-test("l'export échappe le texte et n'a pas de script", () => {
-  const html = toHTML({ name: "<script>x</script>", unit: null, total: 1, synthesis: null, parts: [{ from: 1, to: 1, ...clean(raw, source), exercices: [{ enonce: "E", attendus: ["a"] }] }] });
-  assert.doesNotMatch(html, /<script/);
+test("l'export échappe le texte, n'a pas de script et sépare le cours des questions", () => {
+  const quiz = [{ question: "Une question de quiz ?", choix: ["a", "b", "c", "d"], bonne: 0, explication: "x" }];
+  const deck = { id: "x", name: "<script>x</script>", unit: null, total: 1, synthesis: null, parts: [{ from: 1, to: 1, ...clean(raw, source), quiz, carte: { nom: "Racine", enfants: [{ nom: "Branche", enfants: [] }] }, exercices: [{ enonce: "E", attendus: ["a"] }] }] };
+  assert.doesNotMatch(toHTML(deck), /<script/);
+  assert.match(toHTML(deck), /Branche[^]*Une question de quiz/);
+  assert.doesNotMatch(toHTML(deck, { only: "cours" }), /question de quiz|Branche|Exercices|Cartes mémoire/);
+  assert.match(toHTML(deck, { only: "cartes" }), /Branche/);
+  const { cours } = JSON.parse(toPhone([deck, { ...deck, folder: "Bio" }]));
+  assert.deepEqual(cours.map((c) => c.folder), ["", "Bio"]);
 });
 
 test("les résultats du téléphone font le bilan, sans compter double", () => {
   const id = "11111111-2222-4333-8444-555555555555";
   const deck = { parts: [{ titre: "A", cartes: [{ question: "c0" }], quiz: [{ question: "q0" }, { question: "q1" }], exercices: [{ enonce: "e", attendus: ["a"] }] }] };
-  const text = JSON.stringify({ type: "exopont-resultats", cours: [{ id, reponses: [
+  const text = JSON.stringify({ type: "potasse-resultats", cours: [{ id, reponses: [
     { t: "q", p: 0, i: 0, ok: false, d: "2026-01-01T10:00:00Z" }, { t: "q", p: 0, i: 0, ok: true, d: "2026-01-02T10:00:00Z" },
     { t: "q", p: 0, i: 1, ok: false, d: "2026-01-02T10:01:00Z" }, { t: "c", p: 9, i: 0, ok: true, d: "2026-01-02T10:01:00Z" },
     { t: "e", p: 0, i: 0, texte: "ma réponse", d: "2026-01-02T10:02:00Z" }, { t: "x" },
@@ -106,7 +117,7 @@ test("les résultats du téléphone font le bilan, sans compter double", () => {
   const [row] = review(deck);
   assert.deepEqual([row.total, row.taux, row.missed], [2, 0.5, ["q1"]]);
   assert.equal(weak([row]).length, 1);
-  assert.throws(() => readResults("bonjour"), /résultats Exopont/);
+  assert.throws(() => readResults("bonjour"), /résultats Potasse/);
 });
 
 test("l'échange exige l'adresse secrète", async () => {
@@ -116,4 +127,24 @@ test("l'échange exige l'adresse secrète", async () => {
     assert.equal((await fetch(new URL("/cours", url))).status, 404);
     assert.equal(await (await fetch(url + "resultats", { method: "POST", body: "x" })).text(), "reçu x");
   } finally { close(); }
+});
+
+test("lit la réponse en lignes de l'IA", () => {
+  const raw = parseLines(`TITRE: Membranes
+**RESUME:** Un résumé.
+POINT: La pompe échange 3 Na+ contre 2 K+.
+DEF: Osmose | passage de l'eau, avec E = mc2
+DEF: Fick : loi de la diffusion
+CARTE: Quel Km ? 1,5 mM
+QUIZ 1: {"question":"Complet ?","bonne_reponse":"oui","mauvaises_reponses":["bb","cc","dd"],"explication":"ee"}
+EXERCICE: Explique.
+ATTENDU: ceci
+BRANCHE: Passif | diffusion | osmose
+QUIZ 2: {"question":"Coupé ?","bonne`);
+  assert.equal(raw.resume, "Un résumé.");
+  assert.deepEqual(raw.definitions, [{ terme: "Osmose", definition: "passage de l'eau, avec E = mc2" }, { terme: "Fick", definition: "loi de la diffusion" }]);
+  assert.deepEqual(raw.cartes, [{ question: "Quel Km ?", reponse: "1,5 mM" }]);
+  assert.deepEqual(raw.quiz, [{ question: "Complet ?", bonne_reponse: "oui", mauvaises_reponses: ["bb", "cc", "dd"], explication: "ee" }]);
+  assert.deepEqual(raw.branches, [{ nom: "Passif", feuilles: ["diffusion", "osmose"] }]);
+  assert.deepEqual(raw.exercice, { enonce: "Explique.", attendus: ["ceci"] });
 });

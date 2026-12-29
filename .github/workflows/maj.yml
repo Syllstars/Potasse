@@ -1,0 +1,35 @@
+name: Essai de mise à jour
+on: { push: { branches: [test-mise-a-jour] } }
+permissions: { contents: write }
+jobs:
+  maj:
+    runs-on: windows-latest
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - shell: bash
+        run: gh release download v0.1.0 --pattern "*.exe" --dir ancien
+      - shell: pwsh
+        run: |
+          Start-Process ancien/Exopont-Installation.exe -ArgumentList /S -Wait
+          Get-ChildItem $env:LOCALAPPDATA/Programs
+          $old = "$env:APPDATA/Exopont"
+          Get-ChildItem $env:APPDATA | Where-Object Name -match 'xopont|otasse'
+          New-Item -ItemType Directory -Force "$old/fiches" | Out-Null
+          Set-Content "$old/modele.gguf" "faux modele"
+          Set-Content "$old/fiches/11111111-2222-4333-8444-555555555555.json" '{"id":"11111111-2222-4333-8444-555555555555","name":"Test","date":"2026-12-29T10:00:00Z","chunks":[{"from":1,"to":1,"text":"a"}],"parts":[{"titre":"Gardee","cartes":[],"quiz":[],"exercices":[],"points":[],"definitions":[]}]}'
+          Start-Process dist/Potasse-Installation.exe -ArgumentList /S -Wait
+          Start-Sleep 5
+          Get-ChildItem $env:LOCALAPPDATA/Programs
+          Get-ChildItem "$env:APPDATA/Microsoft/Windows/Start Menu/Programs", "$env:USERPROFILE/Desktop", "C:/Users/Public/Desktop" -Filter *.lnk | Select-Object FullName
+          Get-ItemProperty HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/* | Select-Object DisplayName, UninstallString | Format-List
+          $exe = (Get-ChildItem $env:LOCALAPPDATA/Programs -Recurse -Filter Potasse.exe | Select-Object -First 1).FullName
+          node test/smoke.js $exe
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem "$env:APPDATA/Potasse/fiches", "$env:APPDATA/Potasse/modele.gguf", $old | Select-Object FullName, Length
+          if (!(Select-String -Quiet Gardee "$env:APPDATA/Potasse/fiches/*.json") -or !(Test-Path "$env:APPDATA/Potasse/modele.gguf")) { exit 1 }

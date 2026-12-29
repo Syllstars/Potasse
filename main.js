@@ -8,7 +8,7 @@ import { withOCR, readImage } from "./lib/ocr.js";
 import QRCode from "qrcode";
 import { readResults, merge, review, weak } from "./lib/bilan.js";
 import { openTransfer } from "./lib/transfer.js";
-import { toHTML, toPhone } from "./lib/export.js";
+import { toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download } from "./lib/model.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -22,10 +22,22 @@ app.commandLine.appendSwitch("no-proxy-server");
 const DATA = app.getPath("userData");
 const DECKS = path.join(DATA, "fiches");
 const MODEL = process.env.EXOPONT_MODEL ?? path.join(DATA, "modele.gguf");
+
+// L'application s'appelait Exopont : reprend ses cours et son IA déjà téléchargée, sans copie (même disque).
+const OLD = path.join(app.getPath("appData"), "Exopont");
+for (const name of ["modele.gguf", "fiches"]) {
+  const from = path.join(OLD, name), to = path.join(DATA, name);
+  if (!fs.existsSync(from) || fs.existsSync(to)) continue;
+  try { fs.renameSync(from, to); } catch (e) {
+    dialog.showErrorBox("Potasse", `Impossible de reprendre tes cours. Ferme l'ancienne application Exopont, puis relance Potasse.\n\n${e.message}`);
+    process.exit(1);
+  }
+}
 fs.mkdirSync(DECKS, { recursive: true });
 
 let win, ai, downloading, transfer;
-const jobs = new Map(); // fiches en cours : id -> AbortController
+let job; // fiche en préparation : { id, controller }
+const waiting = []; // fiches qui attendent leur tour
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
 const file = (id) => {
@@ -35,28 +47,51 @@ const file = (id) => {
 const read = (id) => JSON.parse(fs.readFileSync(file(id), "utf8"));
 // Écrit à côté puis renomme, pour ne pas perdre la fiche si le PC s'éteint au milieu.
 const write = (deck) => { fs.writeFileSync(file(deck.id) + ".tmp", JSON.stringify(deck)); fs.renameSync(file(deck.id) + ".tmp", file(deck.id)); };
-const summary = ({ id, name, date, parts, chunks }) => ({ id, name, date, done: parts.length, total: chunks.length, running: jobs.has(id) });
+const summary = ({ id, name, folder = "", date, parts, chunks }) => ({ id, name, folder, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
+const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
+
+// Toutes les fiches, de la plus ancienne à la plus récente.
+const all = () => fs.readdirSync(DECKS).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return read(path.parse(f).name); } catch { return []; } }).sort((a, b) => a.date.localeCompare(b.date));
 
 const engine = () => (ai ??= loadAI(MODEL).catch((e) => { ai = null; throw e; }));
 
-async function generate(id) {
-  if (jobs.has(id)) return;
+// Un cours à la fois : il se termine, synthèse comprise, avant le suivant.
+function generate(id) {
+  if (job?.id === id || waiting.includes(id)) return;
+  waiting.push(id);
+  send("change", id);
+  next();
+}
+
+function stop(id) {
+  if (job?.id === id) return job.controller.abort();
+  if (waiting.includes(id)) waiting.splice(waiting.indexOf(id), 1);
+  send("change", id);
+}
+
+async function next() {
+  if (job || !waiting.length) return;
+  const id = waiting.shift();
   const controller = new AbortController();
   const { signal } = controller;
-  jobs.set(id, controller);
+  job = { id, controller };
   const awake = powerSaveBlocker.start("prevent-app-suspension");
   let error;
   try {
     send("change", id);
+    const start = read(id);
+    // Une fiche commencée par une ancienne version profite des parties plus grandes ; ce qui est fait ne bouge pas.
+    const rest = chunk(start.chunks.slice(start.parts.length));
+    if (rest.length < start.chunks.length - start.parts.length) write({ ...start, chunks: [...start.chunks.slice(0, start.parts.length), ...rest] });
     const { chunks } = read(id);
-    for (let i = read(id).parts.length; i < chunks.length; i++) {
+    for (let i = start.parts.length; i < chunks.length; i++) {
       const part = await (await engine()).part(chunks[i].text, { signal, tree: chunks[i].tree });
       const deck = read(id); // relu ici : une réponse d'exercice a pu être enregistrée entre-temps
       deck.parts.push({ from: chunks[i].from, to: chunks[i].to, ...part });
       write(deck);
       send("change", id);
     }
-    if (chunks.length > 1 && !read(id).synthesis) {
+    if (unfinished(read(id))) {
       const synthesis = await (await engine()).synthesis(read(id).parts, { signal });
       write({ ...read(id), synthesis });
     }
@@ -64,8 +99,9 @@ async function generate(id) {
     if (!signal.aborted) { console.error(e); error = e.message; }
   } finally {
     powerSaveBlocker.stop(awake);
-    jobs.delete(id);
+    job = null;
     send("change", id, error);
+    next();
   }
 }
 
@@ -109,7 +145,7 @@ function importResults(text) {
 
 async function pdf(deck) {
   const page = new BrowserWindow({ show: false, webPreferences: { javascript: false, spellcheck: false } });
-  const tmp = path.join(app.getPath("temp"), `exopont-${randomUUID()}.html`);
+  const tmp = path.join(app.getPath("temp"), `potasse-${randomUUID()}.html`);
   try {
     fs.writeFileSync(tmp, toHTML(deck, { print: true }));
     await page.loadFile(tmp);
@@ -124,7 +160,7 @@ const api = {
   state: () => ({
     ready: fs.existsSync(MODEL),
     downloading: !!downloading,
-    decks: fs.readdirSync(DECKS).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return summary(read(path.parse(f).name)); } catch { return []; } }).sort((a, b) => b.date.localeCompare(a.date)),
+    decks: all().map(summary).reverse(),
   }),
   download: () => (downloading ??= download(MODEL, (p) => send("download", p)).finally(() => { downloading = null; })),
   pick: async () => {
@@ -132,14 +168,17 @@ const api = {
     return add(filePaths);
   },
   add: (files) => add(files.map(String)),
-  open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck)) : "", bilan: review(deck), faible: weak(review(deck)).length > 0, exercises: deck.parts.flatMap((p, part) => p.exercices.map((e, index) => ({ ...e, part, index, titre: p.titre }))) }; },
-  resume: (id) => { generate(id); },
-  stop: (id) => jobs.get(id)?.abort(),
+  open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck), { only: "cours" }) : "", maps: deck.parts.length ? toHTML(view(deck), { only: "cartes" }) : "", bilan: review(deck), faible: weak(review(deck)).length > 0, exercises: deck.parts.flatMap((p, part) => p.exercices.map((e, index) => ({ ...e, part, index, titre: p.titre }))) }; },
+  resume: (id) => { write({ ...read(id), paused: false }); generate(id); },
+  stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
   remove: async (id) => {
     const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${read(id).name} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });
-    if (response === 0) { jobs.get(id)?.abort(); fs.rmSync(file(id), { force: true }); }
+    if (response === 0) { stop(id); fs.rmSync(file(id), { force: true }); }
     return response === 0;
   },
+  setFolder: (id, folder) => { write({ ...read(id), folder: String(folder).trim().slice(0, 60) }); send("change", id); },
+  study: (ids) => ids.map((id) => { const deck = read(id); return { ...toStudy(deck), answers: deck.resultats ?? [] }; }),
+  answer: (id, r) => { const deck = read(id); if (merge(deck, [r])) write(deck); },
   readAnswer: async () => {
     const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters, properties: ["openFile"] });
     return f ? (await extract(f, 1)).pages.map((p) => p.text).join("\n\n") : null;
@@ -169,10 +208,11 @@ const api = {
     }
     return count;
   },
-  openTransfer: async (id) => {
+  openTransfer: async (ids) => {
     transfer?.close();
-    const deck = read(id);
-    transfer = await openTransfer({ name: deck.name, payload: deck.parts.length ? toPhone(view(deck)) : "", onResults: importResults });
+    const decks = ids.map(read).filter((d) => d.parts.length);
+    const name = decks.length === 1 ? decks[0].name : `${decks.length} cours`;
+    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view)) : "", onResults: importResults });
     return { url: transfer.url, qr: await QRCode.toDataURL(transfer.url, { width: 280, margin: 2 }) };
   },
   closeTransfer: () => { transfer?.close(); transfer = null; },
@@ -187,7 +227,7 @@ for (const [name, handler] of Object.entries(api))
 // Contrôle automatique après fabrication : fenêtre, moteur d'IA et lecture d'image répondent-ils ?
 async function check() {
   try {
-    const title = await win.webContents.executeJavaScript("exopont.state().then(() => document.querySelector('h1').textContent)");
+    const title = await win.webContents.executeJavaScript("potasse.state().then(() => document.querySelector('h1').textContent)");
     const { getLlama } = await import("node-llama-cpp");
     const llama = await getLlama({ gpu: false, build: "never" });
     const { createCanvas } = await import("@napi-rs/canvas");
@@ -195,7 +235,7 @@ async function check() {
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 600, 120);
     ctx.fillStyle = "#000"; ctx.font = "48px sans-serif"; ctx.fillText("Bonjour le cours", 40, 75);
     const { text } = await withOCR((w) => readImage(w, canvas.toBuffer("image/png")));
-    if (title !== "Exopont" || !/bonjour/i.test(text)) throw new Error(`Titre « ${title} », texte lu « ${text} »`);
+    if (title !== "Potasse" || !/bonjour/i.test(text)) throw new Error(`Titre « ${title} », texte lu « ${text} »`);
     if (process.argv.includes("--avec-ia")) {
       if (!fs.existsSync(MODEL)) await download(MODEL, () => {});
       const start = Date.now();
@@ -211,10 +251,12 @@ async function check() {
 }
 
 app.whenReady().then(() => {
-  win = new BrowserWindow({ width: 1100, height: 760, minWidth: 720, minHeight: 500, autoHideMenuBar: true, title: "Exopont", webPreferences: { spellcheck: false, preload: path.join(import.meta.dirname, "preload.cjs") } });
+  win = new BrowserWindow({ width: 1100, height: 760, minWidth: 720, minHeight: 500, autoHideMenuBar: true, title: "Potasse", webPreferences: { spellcheck: false, preload: path.join(import.meta.dirname, "preload.cjs") } });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.loadFile(path.join(import.meta.dirname, "ui/index.html"));
   if (process.argv.includes("--verifier")) win.webContents.once("did-finish-load", check);
+  // Reprend seul le travail interrompu (PC éteint, mise à jour), sauf les fiches mises en pause.
+  else if (fs.existsSync(MODEL)) for (const deck of all()) if (unfinished(deck) && !deck.paused) generate(deck.id);
 });
 app.on("window-all-closed", () => app.quit());

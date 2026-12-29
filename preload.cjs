@@ -4,8 +4,8 @@ const call = (name) => async (...args) => {
   if (error) throw new Error(error);
   return value;
 };
-const names = ["state", "download", "pick", "open", "resume", "stop", "remove", "readAnswer", "correct", "practice", "openTransfer", "closeTransfer", "exportPhone", "exportPDF"];
-contextBridge.exposeInMainWorld("exopont", {
+const names = ["state", "download", "pick", "open", "resume", "stop", "remove", "setFolder", "study", "answer", "readAnswer", "correct", "practice", "openTransfer", "closeTransfer", "exportPhone", "exportPDF"];
+contextBridge.exposeInMainWorld("potasse", {
   ...Object.fromEntries(names.map((n) => [n, call(n)])),
   drop: (files) => call("add")([...files].map((f) => webUtils.getPathForFile(f))),
   onChange: (f) => ipcRenderer.on("change", (_, id, error) => f(id, error)),
