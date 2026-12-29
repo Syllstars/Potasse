@@ -26,4 +26,4 @@ details{margin-top:10px}summary{padding:8px 0;font-weight:600}details ul,ol{padd
 .hint{font-size:1.1rem}form>button{margin-top:10px}
 input.v{background:var(--okbg)!important;border-color:var(--ok)!important}input.f{background:var(--badbg)!important;border-color:var(--bad)!important}main form>button{text-align:center}
 .two .choice{flex:1;justify-content:center;font-size:1.1rem}
-.words button{display:inline-block;width:auto;min-height:0;margin:3px 0;padding:3px 7px;border-radius:9px;font-weight:600;background:none;border:1px dashed var(--line)}.words [aria-pressed=true]{border:1px solid var(--mark);background:var(--card)}.words button.f{border:1px solid var(--bad);background:var(--bad-soft)}
+.words button{display:inline-block;width:auto;min-height:0;margin:3px 0;padding:3px 7px;border-radius:9px;font-weight:600;background:none;border:1px dashed var(--line)}.words [aria-pressed=true]{border:1px solid var(--mark);background:var(--card)}.words button.f{border:1px solid var(--bad);background:var(--badbg)}
