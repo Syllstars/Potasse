@@ -20,6 +20,7 @@
   <div class="logo"><img src="../docs/icon-180.png" alt="" width="42" height="42"><h1>Potasse</h1></div>
   <button id="add" class="main">Ajouter un document</button>
   <nav aria-label="Mes dossiers"><h2>Mes dossiers</h2><div id="folders"></div><button id="new" class="soft">+ Nouveau dossier</button></nav>
+  <button id="settings" class="soft">Réglages</button>
   <p class="soft">Tout reste sur ce PC.</p>
 </aside>
 <main>
@@ -28,7 +29,8 @@
     <h2>Installer l'IA</h2>
     <p>L'application a besoin de télécharger son IA une seule fois (2,7 Go). Ensuite, elle marche sans Internet.</p>
     <button id="download" class="main">Télécharger l'IA</button>
-    <p id="dl" hidden><progress max="1"></progress> <span></span></p>
+    <p class="dl" hidden><progress max="1"></progress> <span></span></p>
+    <p class="soft">Tu changes de PC ? Ouvre les réglages pour reprendre tes cours.</p>
   </section>
   <section id="empty" class="alone" hidden>
     <img src="../docs/icon-180.png" alt="" width="96" height="96">
@@ -66,6 +68,19 @@
   <input id="text" maxlength="60">
   <div class="two"><button value="" formnovalidate>Annuler</button><button value="ok" class="main"></button></div>
 </form></dialog>
+<dialog id="options">
+  <h2>Réglages</h2>
+  <h3>Changer de PC</h3>
+  <p class="soft">Mets tous tes cours, quiz et résultats dans un fichier, puis reprends-le sur l'autre PC avec une clé USB.</p>
+  <div class="two"><button id="backup">Sauvegarder</button><button id="restore">Reprendre une sauvegarde</button></div>
+  <h3>L'IA</h3>
+  <p class="soft" id="ram"></p>
+  <div id="models"></div>
+  <button id="addModel">Ajouter un autre modèle (fichier .gguf)</button>
+  <p class="dl" hidden><progress max="1"></progress> <span></span></p>
+  <p id="optionsStatus" role="status"></p>
+  <button id="closeOptions" class="main">Fermer</button>
+</dialog>
 <dialog id="transfer">
   <h2>Échanger avec l'iPhone</h2>
   <p>Mets l'iPhone sur le même Wi-Fi que ce PC, puis scanne ce code avec l'appareil photo.</p>

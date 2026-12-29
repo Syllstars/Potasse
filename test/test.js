@@ -1,3 +1,4 @@
+import { pack, unpack, restore } from "../lib/backup.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
@@ -215,4 +216,19 @@ test("choisit la révision du jour", () => {
   const names = (n) => Array.from(daily([{ id: "x", name: "X", answers, parts: [{ titre: "A", cartes: [], exercices: [], quiz: quiz.slice(0, n) }] }], now), (q) => q.question).sort();
   assert.deepEqual(names(16), ["Q0", "Q1", "Q2", "Q3", "Q4", "Q11", "Q12", "Q13", "Q14", "Q15"].sort());
   assert.equal(names(5).length, 5);
+});
+
+test("sauvegarde et reprend tout sur un autre PC, sans rien écraser", () => {
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, date = "2026-12-29";
+  const deck = (n, folder, folderId) => ({ id: id(n), name: `D${n}`, date, folder, folderId, parts: [], chunks: [] });
+  const set = (n, scope, ...refs) => ({ id: id(n), scope, name: "Quiz", date, quiz: refs.map((r) => ({ id: id(r), p: 0, i: 0 })) });
+  const saved = { fiches: [deck(1, "Biologie", "a"), deck(2, "Biologie", "a"), deck(3, "Maths", "m")], sujets: [set(10, "dossier Biologie", 1, 2), set(11, "dossier Maths", 3), set(12, id(2), 2)], annales: [{ id: id(20), scope: "dossier Biologie", name: "2024", date }] };
+  const back = unpack(pack(saved));
+  const empty = restore(back, { fiches: [], sujets: [], annales: [] });
+  assert.deepEqual(JSON.parse(JSON.stringify(empty)), { ...saved, kept: 0 });
+  // Le cours 1 est déjà là et le dossier a été renommé : le quiz qui mélange 1 et 2 ne suit pas.
+  const some = restore(back, { fiches: [{ ...deck(1, "Bio", "a"), name: "À moi" }, deck(9, "maths", "z")], sujets: [], annales: [] });
+  assert.deepEqual([some.kept, some.fiches.map((d) => [d.name, d.folder, d.folderId]), some.sujets.map((s) => s.scope), some.annales[0].scope], [1, [["D2", "Bio", "a"], ["D3", "maths", "z"]], ["dossier maths", id(2)], "dossier Bio"]);
+  assert.throws(() => unpack(Buffer.from("autre chose")), /pas une sauvegarde/);
+  assert.throws(() => unpack(pack({ fiches: [{ ...deck(1), id: "../../mechant" }], sujets: [], annales: [] })), /pas une sauvegarde/);
 });

@@ -448,10 +448,43 @@ on("#remove", async () => {
 });
 on("#download", async () => {
   $("#download").disabled = true;
-  $("#dl").hidden = false;
-  try { await potasse.download(); } finally { $("#dl").hidden = true; await refresh(); }
+  try { await potasse.download(); } finally { showDownload(false); await refresh(); }
 });
-potasse.onDownload((p) => { $("#dl").hidden = false; $("#dl progress").value = p; $("#dl span").textContent = p < 1 ? `${Math.floor(p * 100)} %` : "Vérification…"; });
+const showDownload = (on, p) => { for (const box of document.querySelectorAll(".dl")) { box.hidden = !on; if (on) { box.firstChild.value = p; box.lastChild.textContent = p < 1 ? `${Math.floor(p * 100)} %` : "Vérification…"; } } };
+potasse.onDownload((p) => showDownload(true, p));
+
+// Réglages : une seule action à la fois, son résultat s'écrit en bas de la fenêtre.
+async function act(wait, f) {
+  const buttons = $("#options").querySelectorAll("button:not(#closeOptions)");
+  buttons.forEach((b) => (b.disabled = true));
+  $("#optionsStatus").textContent = wait;
+  let message;
+  try { message = await f(); } catch (e) { message = e.message; }
+  showDownload(false);
+  buttons.forEach((b) => (b.disabled = false));
+  await refresh();
+  await showModels();
+  $("#optionsStatus").textContent = message ?? "";
+}
+async function showModels() {
+  const { ram, list } = await potasse.models(), busy = "Potasse essaie ce modèle, cela peut prendre quelques minutes…";
+  $("#ram").textContent = `Ce PC a ${ram} Go de mémoire. Changer de modèle ne touche pas à tes cours.`;
+  const use = (m) => async () => { await potasse.useModel(m.id); return `Potasse utilise maintenant le modèle « ${m.name} ».`; };
+  $("#models").replaceChildren(...list.map((m) => {
+    const box = el("div", "", "model"), text = el("div");
+    text.append(el("b", m.name), el("small", m.enough ? m.note : `${m.note} Ce PC n'en a pas assez.`));
+    box.append(text);
+    if (m.used) box.append(el("span", "Utilisé", "soft"));
+    else if (m.installed) box.append(el("button", "Effacer", { onclick: () => act("", async () => { await potasse.removeModel(m.id); return "Modèle effacé du disque."; }) }), el("button", "Utiliser", { onclick: () => act(busy, use(m)) }));
+    else box.append(el("button", `Télécharger (${(m.size / 1e9).toFixed(1).replace(".", ",")} Go)`, { disabled: !m.enough, onclick: () => act("Téléchargement en cours…", async () => { await potasse.download(m.id); $("#optionsStatus").textContent = busy; showDownload(false); return use(m)(); }) }));
+    return box;
+  }));
+}
+on("#settings", async () => { $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
+$("#closeOptions").onclick = () => $("#options").close();
+$("#backup").onclick = () => act("", potasse.backup);
+$("#restore").onclick = () => act("", potasse.restore);
+$("#addModel").onclick = () => act("Copie puis essai du modèle, cela peut prendre quelques minutes…", async () => ((await potasse.addModel()) ? "Potasse utilise maintenant ce modèle." : ""));
 potasse.onChange((id, error) => { refresh().then(() => error && fail(error)).catch(fail); });
 addEventListener("click", (e) => { if (!$("#menu").contains(e.target)) $("#menu").open = false; });
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });

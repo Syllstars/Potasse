@@ -34,6 +34,13 @@ Pour chaque cours, avec l'iPhone sur le même Wi-Fi que le PC :
 
 Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne vont jamais sur Internet.
 
+## Changer de PC ou d'IA
+
+Dans « Réglages », en bas à gauche :
+
+- **Sauvegarder** met tous les cours, quiz et résultats dans un fichier. Copie-le sur une clé USB, installe Potasse sur le nouveau PC, puis choisis « Reprendre une sauvegarde ». Ce qui est déjà sur le nouveau PC n'est pas modifié.
+- **L'IA** : un modèle plus puissant peut être téléchargé si le PC a 16 Go de mémoire. On peut aussi ajouter un autre modèle au format .gguf. Potasse l'essaie d'abord et garde l'ancien s'il ne marche pas.
+
 ## À savoir
 
 - L'IA travaille sur le processeur du PC : compte plusieurs minutes par partie de cours (environ trois pages). Les cours sont préparés l'un après l'autre. Tu peux fermer l'application : elle reprend au prochain démarrage.

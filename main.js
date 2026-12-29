@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from "electron";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { extract, chunk, FORMATS } from "./lib/extract.js";
@@ -9,7 +10,8 @@ import QRCode from "qrcode";
 import { readResults, merge, review, weak } from "./lib/bilan.js";
 import { openTransfer } from "./lib/transfer.js";
 import { toHTML, toPhone, toStudy } from "./lib/export.js";
-import { download } from "./lib/model.js";
+import { download, MODELS } from "./lib/model.js";
+import { pack, unpack, restore } from "./lib/backup.js";
 import { title } from "./lib/title.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -21,7 +23,15 @@ app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND");
 app.commandLine.appendSwitch("no-proxy-server");
 
 const DATA = app.getPath("userData");
-const MODEL = process.env.EXOPONT_MODEL ?? path.join(DATA, "modele.gguf");
+const SETTINGS = path.join(DATA, "reglages.json"); // { model, own } : modèle choisi, nom du fichier .gguf ajouté à la main
+let settings = {};
+try { settings = JSON.parse(fs.readFileSync(SETTINGS, "utf8")); } catch {}
+const saveSettings = (change) => { settings = { ...settings, ...change }; fs.writeFileSync(SETTINGS + ".tmp", JSON.stringify(settings)); fs.renameSync(SETTINGS + ".tmp", SETTINGS); };
+const models = () => [...MODELS, ...(settings.own ? [{ id: "perso", file: "modele-perso.gguf", name: settings.own, note: "Ajouté par toi.", ram: 0 }] : [])];
+const modelPath = ({ file }) => path.join(DATA, file);
+const installed = (model) => fs.existsSync(modelPath(model));
+const current = () => models().find((m) => m.id === settings.model && installed(m)) ?? MODELS[0];
+const MODEL = () => process.env.EXOPONT_MODEL ?? modelPath(current());
 
 // L'application s'appelait Exopont : reprend ses cours et son IA déjà téléchargée, sans copie (même disque).
 const OLD = path.join(app.getPath("appData"), "Exopont");
@@ -65,7 +75,7 @@ const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...a
 const summary = ({ id, name, named, folder = "", folderId, date, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
 const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
 
-const engine = () => (ai ??= loadAI(MODEL).catch((e) => { ai = null; throw e; }));
+const engine = () => (ai ??= loadAI(MODEL()).catch((e) => { ai = null; throw e; }));
 
 // Un cours à la fois : il se termine, synthèse comprise, avant le suivant.
 function generate(id) {
@@ -117,6 +127,33 @@ async function next() {
     next();
   }
 }
+
+// Change de modèle : il doit répondre à une question d'essai, sinon Potasse garde l'ancien. Les cours ne bougent pas.
+async function useModel(id) {
+  const model = models().find((m) => m.id === id);
+  if (!model || !installed(model)) throw new Error("Ce modèle n'est pas installé.");
+  if (creating.length) throw new Error("Attends la fin de la création en cours, puis recommence.");
+  const paused = [...(job ? [job.id] : []), ...waiting];
+  waiting.length = 0;
+  job?.controller.abort();
+  while (job) await new Promise((done) => setTimeout(done, 100));
+  await ai?.then((a) => a.close()).catch(console.error);
+  const trial = (ai = loadAI(modelPath(model)));
+  try {
+    await (await trial).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "Deux cellules identiques.");
+    saveSettings({ model: id });
+  } catch (e) {
+    ai = null;
+    await trial.then((a) => a.close()).catch(() => {});
+    throw new Error("Ce modèle ne marche pas avec Potasse sur ce PC. L'ancien est gardé.", { cause: e });
+  } finally {
+    paused.forEach(generate);
+  }
+}
+
+const backupName = () => `Potasse ${new Date().toLocaleDateString("fr").replaceAll("/", "-")}.potasse`;
+const backupFilter = [{ name: "Sauvegarde Potasse", extensions: ["potasse"] }];
+const resumeAll = () => { if (fs.existsSync(MODEL())) for (const deck of all()) if (unfinished(deck) && !deck.paused) generate(deck.id); };
 
 let demand = Promise.resolve();
 const creating = []; // créations en cours : { scope, kind, done, total }
@@ -212,6 +249,7 @@ async function save(id, extension, content) {
 
 // Un dossier garde son identifiant quand il change de nom : c'est ce qui évite les doublons avec le téléphone.
 // folderDate est la date de son nom ; entre le PC et le téléphone, le nom le plus récent l'emporte.
+const count = (n) => `${n} document${n > 1 ? "s" : ""}`;
 const sameName = (a = "", b = "") => a.toLowerCase() === b.toLowerCase();
 function place(name) {
   const folder = label(name), known = folder && all().find((d) => sameName(d.folder, folder));
@@ -262,11 +300,51 @@ async function pdf(deck) {
 
 const api = {
   state: () => ({
-    ready: fs.existsSync(MODEL),
+    ready: fs.existsSync(MODEL()),
     downloading: !!downloading,
     decks: all().map(summary),
   }),
-  download: () => (downloading ??= download(MODEL, (p) => send("download", p)).finally(() => { downloading = null; })),
+  download: (id = "standard") => {
+    const model = MODELS.find((m) => m.id === id);
+    if (!model) throw new Error("Modèle inconnu.");
+    return (downloading ??= download(model, modelPath(model), (p) => send("download", p)).finally(() => { downloading = null; }));
+  },
+  models: () => ({ ram: Math.round(os.totalmem() / 2 ** 30), list: models().map((m) => ({ id: m.id, name: m.name, note: m.note, size: m.size, enough: os.totalmem() / 2 ** 30 >= m.ram, installed: installed(m), used: m.id === current().id && installed(m) })) }),
+  useModel,
+  addModel: async () => {
+    const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters: [{ name: "Modèle d'IA", extensions: ["gguf"] }], properties: ["openFile"] });
+    if (!f) return false;
+    if (current().id === "perso") throw new Error("Reviens d'abord au modèle Standard, puis ajoute l'autre.");
+    const target = path.join(DATA, "modele-perso.gguf"), { bavail, bsize } = fs.statfsSync(DATA), { size } = fs.statSync(f);
+    if (bavail * bsize < size + 500e6) throw new Error(`Il faut environ ${Math.ceil((size + 500e6) / 1e9)} Go libres sur le disque.`);
+    try { await fs.promises.copyFile(f, target + ".part"); fs.renameSync(target + ".part", target); } finally { fs.rmSync(target + ".part", { force: true }); }
+    saveSettings({ own: path.parse(f).name });
+    await useModel("perso");
+    return true;
+  },
+  removeModel: (id) => {
+    const model = models().find((m) => m.id === id);
+    if (!model || model.id === current().id) throw new Error("Ce modèle est utilisé.");
+    fs.rmSync(modelPath(model), { force: true });
+    if (id === "perso") saveSettings({ own: undefined });
+  },
+  backup: async () => {
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath("documents"), backupName()), filters: backupFilter });
+    if (!filePath) return "";
+    const saved = { fiches: all(), sujets: sets.all(), annales: annales.all() };
+    await fs.promises.writeFile(filePath, pack(saved));
+    return `Sauvegarde faite : ${count(saved.fiches.length)}. Copie le fichier « ${path.basename(filePath)} » sur une clé USB, puis ouvre-le depuis Potasse sur l'autre PC.`;
+  },
+  restore: async () => {
+    const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters: backupFilter, properties: ["openFile"] });
+    if (!f) return "";
+    const { fiches, sujets, annales: old, kept } = restore(unpack(await fs.promises.readFile(f)), { fiches: all(), sujets: sets.all(), annales: annales.all() });
+    // Les cours en dernier : si l'écriture s'arrête, recommencer reprend tout ce qui manque.
+    old.forEach(annales.write); sujets.forEach(sets.write); fiches.forEach(write);
+    resumeAll();
+    send("change");
+    return `${count(fiches.length)} ${fiches.length > 1 ? "ajoutés" : "ajouté"}.${kept ? ` ${count(kept)} déjà sur ce PC, laissé${kept > 1 ? "s" : ""} tel${kept > 1 ? "s" : ""} quel${kept > 1 ? "s" : ""}.` : ""}`;
+  },
   pick: async () => (await dialog.showOpenDialog(win, { filters, properties: ["openFile", "multiSelections"] })).filePaths,
   add: (files, folder) => add(files.map(String), folder),
   open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck), { only: "cours" }) : "", maps: deck.parts.length ? toHTML(view(deck), { only: "cartes" }) : "" }; },
@@ -354,7 +432,7 @@ async function check() {
     const { text } = await withOCR((w) => readImage(w, canvas.toBuffer("image/png")));
     if (title !== "Potasse" || !/bonjour/i.test(text)) throw new Error(`Titre « ${title} », texte lu « ${text} »`);
     if (process.argv.includes("--avec-ia")) {
-      if (!fs.existsSync(MODEL)) await download(MODEL, () => {});
+      if (!fs.existsSync(MODEL())) await download(MODELS[0], MODEL(), () => {});
       const start = Date.now();
       const extract = "La mitose est la division d'une cellule en deux cellules identiques. Elle comprend quatre phases : la prophase, où les chromosomes se condensent, la métaphase, où ils s'alignent au centre, l'anaphase, où les chromatides se séparent, et la télophase, où deux noyaux se reforment. La méiose, elle, produit quatre cellules différentes à partir d'une seule.";
       const part = await (await engine()).part(extract);
@@ -362,6 +440,8 @@ async function check() {
       const correction = await (await engine()).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "La mitose donne quatre cellules différentes.");
       console.log(JSON.stringify({ secondes: (Date.now() - start) / 1000, titre: part.titre, quiz: made.quiz.length, exercices: made.exercices.length, correction }, null, 1));
       if (!part.points.length || !made.quiz.length || correction.note !== 0) throw new Error("Réponse de l'IA inattendue.");
+      await useModel("standard"); // libère l'IA, la recharge et l'essaie, comme un changement de modèle
+      if (settings.model !== "standard" || restore(unpack(pack({ fiches: all(), sujets: sets.all(), annales: annales.all() })), { fiches: [], sujets: [], annales: [] }).fiches.length !== all().length) throw new Error("Changement de modèle ou sauvegarde en échec.");
     }
     console.log("VERIFICATION OK", llama.cpuMathCores, "coeurs");
     await llama.dispose();
@@ -379,6 +459,6 @@ app.whenReady().then(() => {
   win.loadFile(path.join(import.meta.dirname, "ui/index.html"));
   if (process.argv.includes("--verifier")) win.webContents.once("did-finish-load", check);
   // Reprend seul le travail interrompu (PC éteint, mise à jour), sauf les fiches mises en pause.
-  else if (fs.existsSync(MODEL)) for (const deck of all()) if (unfinished(deck) && !deck.paused) generate(deck.id);
+  else resumeAll();
 });
 app.on("window-all-closed", () => quit());

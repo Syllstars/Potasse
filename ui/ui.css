@@ -48,3 +48,5 @@ body.drag main{outline:3px dashed var(--mark);outline-offset:-10px}
 .hint{font-size:1.1rem}#body form>button{display:block;width:100%;min-height:48px;margin-top:10px}#body>input{display:block}#body form>button{text-align:center}
 .two .choice{flex:1;justify-content:center;font-size:1.1rem}
 #body .words button{display:inline-block;width:auto;min-height:0;margin:3px 0;padding:3px 7px;border-radius:9px;font-weight:600;background:none;border:1px dashed var(--line)}#body .words [aria-pressed=true]{border:1px solid var(--mark);background:var(--card)}
+#options h3{margin:18px 0 4px}#options>button{width:100%;margin-top:10px}.model{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}.model>div{flex:1;min-width:0;overflow-wrap:anywhere}.model small{display:block}#optionsStatus:empty{display:none}
+#options .two{margin-top:12px}
