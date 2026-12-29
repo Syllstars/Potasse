@@ -11,6 +11,7 @@ import { openTransfer } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { toHTML, toPhone } from "../lib/export.js";
+import { title } from "../lib/title.js";
 
 const at = (f) => new URL(f, import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
 const all = ({ pages }) => pages.map((p) => p.text).join("\n");
@@ -143,4 +144,14 @@ BRANCHE: Passif | diffusion | osmose`);
   assert.deepEqual(raw.branches, [{ nom: "Passif", feuilles: ["diffusion", "osmose"] }]);
   const good = { question: "Oui ?", bonne_reponse: "aa", mauvaises_reponses: ["bb", "cc", "dd"], explication: "ee" };
   assert.deepEqual(keepGood("```json " + JSON.stringify({ quiz: [good, { question: "Deux choix ?", bonne_reponse: "aa", mauvaises_reponses: ["bb"] }] }) + " ```").quiz, [good]);
+});
+
+test("nettoie les noms de fichiers sans toucher aux noms choisis", () => {
+  const name = "Membranes 4_DDP_diapo_2026-27";
+  assert.equal(title({ name, folder: "Membranes" }), "4. DDP");
+  assert.equal(title({ name, folder: "" }), "Membranes 4 DDP");
+  assert.equal(title({ name: "Membranes 2_récepteurs_diapo_CM2026-27", folder: "membranes" }), "2. Récepteurs");
+  assert.equal(title({ name: "Membranes", folder: "Membranes" }), "Membranes");
+  assert.equal(title({ name: "2026", folder: "Bio" }), "2026");
+  assert.equal(title({ name, folder: "Membranes", named: true }), name);
 });

@@ -23,24 +23,33 @@ function addCourse(text) {
   navigator.storage?.persist?.();
 }
 
-function home() {
-  $("back").hidden = $("tabs").hidden = true;
-  document.querySelector("h1").textContent = "Potasse";
+const byName = (a, b) => a.localeCompare(b, "fr", { numeric: true });
+// Le bouton de retour mène à la liste des cours ou au dossier.
+function top(title, up, label) {
+  $("back").hidden = !up;
+  $("back").textContent = "‹ " + label;
+  $("back").onclick = up;
+  $("tabs").hidden = true;
+  document.querySelector("h1").textContent = title;
   main.className = "";
-  const list = courses();
-  const button = ({ id, name }) => {
-    const b = el("button", name, { onclick: () => open(id) });
-    const known = [...lastByKey(answers(id)).values()].filter((a) => a.t !== "e");
-    b.append(el("small", known.length ? `${known.filter((a) => a.ok).length} bonnes réponses sur ${known.length}` : "Pas encore commencé"));
+  main.scrollTop = 0;
+}
+const courseButton = ({ id, name }) => {
+  const b = el("button", name, { onclick: () => open(id) });
+  const known = [...lastByKey(answers(id)).values()].filter((a) => a.t !== "e");
+  b.append(el("small", known.length ? `${known.filter((a) => a.ok).length} bonnes réponses sur ${known.length}` : "Pas encore commencé"));
+  return b;
+};
+
+function home() {
+  top("Potasse");
+  const list = courses().sort((a, b) => byName(a.name, b.name));
+  const folders = [...new Set(list.map((c) => c.folder).filter(Boolean))].sort(byName);
+  main.replaceChildren(...folders.map((folder) => {
+    const n = list.filter((c) => c.folder === folder).length, b = el("button", folder, { onclick: () => openFolder(folder) });
+    b.append(el("small", `${n} document${n > 1 ? "s" : ""}`));
     return b;
-  };
-  main.replaceChildren();
-  for (const folder of [...new Set(list.map((c) => c.folder || ""))].sort((a, b) => a.localeCompare(b))) {
-    const inside = list.filter((c) => (c.folder || "") === folder);
-    if (folder) main.append(el("h2", folder));
-    main.append(...inside.map(button));
-    if (folder && inside.length > 1) main.append(el("button", "Quiz et cartes du dossier", { className: "button", onclick: () => openFolder(folder) }));
-  }
+  }), ...list.filter((c) => !c.folder).map(courseButton));
   if (!list.length) main.append(el("p", "Aucun cours pour l'instant. Ajoute celui que tu as préparé sur le PC."));
   if (!list.length && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent))
     main.append(el("p", "D'abord, installe Potasse : touche Partager, puis « Sur l'écran d'accueil », et ouvre-le depuis son icône.", { className: "box" }));
@@ -59,15 +68,14 @@ const TABS = { fiche: "Cours", schemas: "Carte mentale", c: "Cartes mémoire", q
 function open(id, tab = "fiche") {
   const deck = load("deck-" + id);
   if (!deck) return home();
-  $("back").hidden = $("tabs").hidden = false;
-  document.querySelector("h1").textContent = deck.name;
+  top(deck.name, deck.folder ? () => openFolder(deck.folder) : home, deck.folder || "Mes cours");
+  $("tabs").hidden = false;
   $("tabs").replaceChildren(...Object.entries(TABS).map(([key, label]) => {
     const b = el("button", label, { onclick: () => open(id, key) });
     if (key === tab) b.setAttribute("aria-current", "page");
     return b;
   }));
   main.className = tab === "fiche" || tab === "schemas" ? "frame" : "";
-  main.scrollTop = 0;
   if (tab === "e") exercises(deck);
   else if (tab === "c") revise(main, questions([load1(id)], "c"), "c", record, () => open(id, "c"));
   else if (tab === "q") quizzes(id, [load1(id)]);
@@ -95,17 +103,16 @@ function quizzes(scope, decks) {
   if (!rows.length) main.append(el("p", "Aucun quiz pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.", "box"));
 }
 
-// Quiz ou cartes sur tous les cours d'un dossier.
-function openFolder(folder, tab = "q") {
-  const ids = courses().filter((c) => c.folder === folder).map((c) => c.id);
-  $("back").hidden = $("tabs").hidden = false;
-  document.querySelector("h1").textContent = folder;
-  $("tabs").replaceChildren(...["q", "c"].map((key) => {
-    const b = el("button", TABS[key], { onclick: () => openFolder(folder, key) });
-    if (key === tab) b.setAttribute("aria-current", "page");
-    return b;
-  }));
-  main.className = "";
+// Un dossier : s'entraîner sur tous ses documents, ou en ouvrir un.
+function openFolder(folder, tab) {
+  const list = courses().filter((c) => c.folder === folder).sort((a, b) => byName(a.name, b.name)), ids = list.map((c) => c.id);
+  if (!list.length) return home();
+  if (!tab) {
+    top(folder, home, "Mes cours");
+    const open = (key, note) => { const b = el("button", TABS[key], { onclick: () => openFolder(folder, key) }); b.append(el("small", note)); return b; };
+    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Retenir les définitions"), open("q", "Des questions à choix"), el("h2", "Lire un document"), ...list.map(courseButton));
+  }
+  top(TABS[tab], () => openFolder(folder), folder);
   if (tab === "q") return quizzes("dossier " + folder, ids.map(load1));
   revise(main, questions(ids.map(load1), "c").slice(0, 20), "c", record, () => openFolder(folder, "c"));
 }
@@ -140,6 +147,5 @@ const receive = async (get) => {
 $("paste").onclick = () => receive(() => navigator.clipboard.readText());
 $("file").onchange = (e) => { const [f] = e.target.files; if (f) receive(() => f.text()).then(() => (e.target.value = "")); };
 $("close").onclick = () => $("add").close();
-$("back").onclick = home;
 navigator.serviceWorker?.register("sw.js");
 home();

@@ -1,5 +1,6 @@
 // Cartes mémoire et quiz, partagés par la fenêtre du PC (ui/ui.js) et le téléphone (app.js).
 const el = (tag, text = "", props = {}) => Object.assign(document.createElement(tag), { textContent: text }, typeof props === "string" ? { className: props } : props);
+const OWL = new URL("icon-180.png", document.currentScript.src).href;
 const lastByKey = (answers) => new Map([...answers].sort((a, b) => a.d.localeCompare(b.d)).map((a) => [`${a.t}${a.p}/${a.i}`, a]));
 
 const LISTS = { q: "quiz", c: "cartes", e: "exercices" };
@@ -28,11 +29,20 @@ function revise(box, items, t, record, again, end) {
   const step = () => {
     box.scrollTop = 0;
     if (at < items.length) {
-      box.replaceChildren(el("p", `${at + 1} sur ${items.length} · ${items[at].titre}`, { className: "soft" }));
+      const head = el("div", "", "at");
+      head.append(el("progress", "", { max: items.length, value: at + 1 }), `${at + 1} sur ${items.length}`);
+      box.replaceChildren(head, el("p", items[at].titre, "soft"));
       return (t === "q" ? question : card)(items[at]);
     }
-    box.replaceChildren(el("p", items.length ? `Terminé : ${good} sur ${items.length}.` : "Rien ici pour l'instant.", { className: "box q" }));
+    box.replaceChildren(items.length ? say(`Terminé : ${good} sur ${items.length}.`, good === items.length ? "Tout est juste, bravo !" : "Recommence pour revoir ce que tu as raté.") : el("p", "Rien ici pour l'instant.", "box"));
     if (items.length) { end?.(good, items.length); box.append(el("button", "Recommencer", { className: "main", onclick: again })); }
+  };
+  // La chouette donne le résultat.
+  const say = (title, text) => {
+    const node = el("div", "", { className: "say box", role: "status" }), words = el("div");
+    words.append(el("b", title), el("span", text));
+    node.append(el("img", "", { src: OWL, alt: "" }), words);
+    return node;
   };
   const save = (item, ok) => record(item.id, { t, p: item.p, i: item.i, ok, d: new Date().toISOString() });
 
@@ -50,16 +60,16 @@ function revise(box, items, t, record, again, end) {
 
   function question(item) {
     box.append(el("p", item.question, { className: "q" }));
-    const buttons = item.choix.map((c, k) => el("button", c, { onclick: () => {
+    const buttons = item.choix.map((c, k) => { const b = el("button", "", { className: "choice", onclick: () => {
       const ok = k === item.bonne;
       save(item, ok);
       buttons.forEach((b) => (b.disabled = true));
       buttons[item.bonne].classList.add("v");
       if (!ok) buttons[k].classList.add("f");
-      const why = el("p", `${ok ? "Juste." : "Faux."} ${item.explication}`, { className: "box" });
-      why.setAttribute("role", "status");
-      box.append(why, el("button", "Suivant", { className: "main", onclick: () => next(ok) }));
-    } }));
+      const go = el("button", at + 1 < items.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
+      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", item.explication), go);
+      go.scrollIntoView({ block: "nearest" });
+    } }); b.append(el("b", "ABCDEF"[k]), el("span", c)); return b; });
     box.append(...buttons);
   }
   step();

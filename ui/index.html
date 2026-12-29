@@ -4,51 +4,64 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <title>Potasse</title>
 <link rel="stylesheet" href="ui.css">
+<svg hidden>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M12 6c-2-1.500-5-2-8-1.500v13c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500v-13c-3-.5-6 0-8 1.500zM12 6v13"/></symbol>
+  <symbol id="i-c" viewBox="0 0 24 24"><rect x="4" y="7" width="12" height="13" rx="2"/><path d="M8 4h10a2 2 0 0 1 2 2v11"/></symbol>
+  <symbol id="i-quiz" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.500 12.500l2.500 2.500 4.800-5.500"/></symbol>
+  <symbol id="i-exercices" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
+  <symbol id="i-examen" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M10 11h5M10 15h5"/></symbol>
+  <symbol id="i-bilan" viewBox="0 0 24 24"><path d="M5 20v-6M12 20V6M19 20v-10"/></symbol>
+</svg>
 <aside>
-  <h1>Potasse</h1>
-  <button id="add" class="main">Ajouter un cours</button>
-  <nav id="decks" aria-label="Mes cours"></nav>
-  <p class="soft">Tes documents et tes fiches restent sur ce PC.</p>
+  <div class="logo"><img src="../docs/icon-180.png" alt="" width="42" height="42"><h1>Potasse</h1></div>
+  <button id="add" class="main">Ajouter un document</button>
+  <nav aria-label="Mes dossiers"><h2>Mes dossiers</h2><div id="folders"></div><button id="new" class="soft">+ Nouveau dossier</button></nav>
+  <p class="soft">Tout reste sur ce PC.</p>
 </aside>
 <main>
   <p id="error" role="alert" hidden></p>
-  <section id="setup" hidden>
+  <section id="setup" class="alone" hidden>
     <h2>Installer l'IA</h2>
     <p>L'application a besoin de télécharger son IA une seule fois (2,7 Go). Ensuite, elle marche sans Internet.</p>
     <button id="download" class="main">Télécharger l'IA</button>
     <p id="dl" hidden><progress max="1"></progress> <span></span></p>
   </section>
-  <section id="empty" hidden>
-    <h2>Ajoute ton premier cours</h2>
-    <p>Dépose ici un PDF, un diaporama PowerPoint ou un document Word, ou utilise le bouton « Ajouter un cours ».</p>
+  <section id="empty" class="alone" hidden>
+    <img src="../docs/icon-180.png" alt="" width="96" height="96">
+    <h2>Ajoute ton premier document</h2>
+    <p>Dépose ici un PDF, un diaporama ou un document Word, ou utilise le bouton « Ajouter un document ». Potasse prépare le cours, puis tu peux t'entraîner dessus.</p>
   </section>
-  <section id="deck" hidden>
+  <section id="page" hidden>
+    <button id="back"></button>
     <header>
       <h2 id="name"></h2>
       <div>
-        <button id="wifi" class="main">Envoyer vers l'iPhone</button>
-        <button id="phone">Enregistrer la page</button>
-        <button id="pdf">Enregistrer en PDF</button>
-        <button id="remove">Supprimer</button>
+        <button id="train" class="main">M'entraîner sur ce document</button>
+        <button id="wifi">Envoyer vers l'iPhone</button>
+        <details id="menu"><summary aria-label="Autres actions">•••</summary><div>
+          <button id="rename">Renommer</button>
+          <button id="move">Changer de dossier</button>
+          <button id="pdf">Enregistrer en PDF</button>
+          <button id="web">Enregistrer en page web</button>
+          <button id="remove">Supprimer</button>
+        </div></details>
       </div>
-      <label class="soft">Dossier : <input id="folder" list="folders" maxlength="60" placeholder="Aucun"> <datalist id="folders"></datalist></label>
     </header>
     <p id="status" role="status"><progress></progress> <span></span> <button id="toggle"></button></p>
-    <div class="tabs"><button data-tab="fiche" aria-pressed="true">Cours</button><button data-tab="maps" aria-pressed="false">Carte mentale</button><button data-tab="c" aria-pressed="false">Cartes mémoire</button><button data-tab="quiz" aria-pressed="false">Quiz</button><button data-tab="exercices" aria-pressed="false">Exercices</button><button data-tab="examen" aria-pressed="false">Examen blanc</button><button data-tab="bilan" aria-pressed="false">Bilan</button></div>
+    <div id="tabs"><button data-view="fiche">Le cours</button><button data-view="maps">Carte mentale</button></div>
     <iframe id="fiche" sandbox="allow-same-origin" title="Cours"></iframe>
-    <iframe id="maps" sandbox="allow-same-origin" title="Carte mentale" hidden></iframe>
-    <div id="study" class="study" hidden></div>
-    <div id="bilan" hidden></div>
-  </section>
-  <section id="group" hidden>
-    <header>
-      <h2></h2>
-      <button id="wifiAll" class="main">Envoyer le dossier vers l'iPhone</button>
-    </header>
-    <div class="tabs"><button data-tab="quiz" aria-pressed="false">Quiz</button><button data-tab="exercices" aria-pressed="false">Exercices</button><button data-tab="examen" aria-pressed="false">Examen blanc</button><button data-tab="c" aria-pressed="false">Cartes mémoire</button></div>
-    <div class="study"></div>
+    <iframe id="maps" sandbox="allow-same-origin" title="Carte mentale"></iframe>
+    <div id="body"></div>
   </section>
 </main>
+<dialog id="ask"><form method="dialog">
+  <h2></h2>
+  <p class="soft"></p>
+  <div id="choices"></div>
+  <input id="text" maxlength="60">
+  <div class="two"><button value="" formnovalidate>Annuler</button><button value="ok" class="main"></button></div>
+</form></dialog>
 <dialog id="transfer">
   <h2>Échanger avec l'iPhone</h2>
   <p>Mets l'iPhone sur le même Wi-Fi que ce PC, puis scanne ce code avec l'appareil photo.</p>

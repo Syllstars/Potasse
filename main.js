@@ -10,6 +10,7 @@ import { readResults, merge, review, weak } from "./lib/bilan.js";
 import { openTransfer } from "./lib/transfer.js";
 import { toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download } from "./lib/model.js";
+import { title } from "./lib/title.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { win?.restore(); win?.focus(); });
@@ -61,7 +62,7 @@ let job; // fiche en préparation : { id, controller }
 const waiting = []; // fiches qui attendent leur tour
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
-const summary = ({ id, name, folder = "", date, parts, chunks }) => ({ id, name, folder, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
+const summary = ({ id, name, named, folder = "", date, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
 const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
 
 const engine = () => (ai ??= loadAI(MODEL).catch((e) => { ai = null; throw e; }));
@@ -140,7 +141,7 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
       const ai = await engine();
       const decks = ids.map(read);
       let slots = focus
-        ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed })))
+        ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed, taux: r.taux }))).sort((a, b) => a.taux - b.taux)
         : decks.flatMap((d) => d.parts.map((part, p) => ({ id: d.id, p, used: part.quiz.length + part.exercices.length * 3 + Math.random() }))).sort((a, b) => a.used - b.used);
       if (!slots.length) throw new Error(focus ? "Aucun point faible pour l'instant." : "Attends que la première partie du cours soit prête.");
       let plan = Array(3).fill({ quiz: { n: 4 }, exercices: { exercise: true }, examen: { n: 3, exercise: true } }[kind]);
@@ -168,8 +169,8 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
       }
       if (!set.quiz.length && !set.exercices.length) throw failure ?? new Error("L'IA n'a trouvé aucune question. Réessaie.");
       const label = focus ? "Points faibles" : annale ? `Sujet d'après ${annales.read(annale).name}` : LABELS[kind];
-      const last = Math.max(0, ...sets.all().filter((s) => s.scope === scope && s.label === label).map((s) => s.n));
-      sets.write({ ...set, label, n: last + 1, name: `${label} ${last + 1}` });
+      const last = Math.max(0, ...sets.all().filter((s) => s.scope === task.scope && s.label === label).map((s) => s.n));
+      sets.write({ ...set, scope: task.scope, label, n: last + 1, name: `${label} ${last + 1}` });
       return set.id;
     } finally {
       powerSaveBlocker.stop(awake);
@@ -181,14 +182,14 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
   return demand;
 }
 
-async function add(files) {
+async function add(files, folder) {
   const errors = [];
   let last;
   for (const f of files) {
     try {
       const { unit, pages } = await extract(f);
       last = randomUUID();
-      write({ id: last, name: path.parse(f).name, date: new Date().toISOString(), unit, chunks: chunk(pages), parts: [], synthesis: null });
+      write({ id: last, name: path.parse(f).name, folder, date: new Date().toISOString(), unit, chunks: chunk(pages), parts: [], synthesis: null });
       generate(last);
     } catch (e) {
       errors.push(`${path.basename(f)} : ${e.message}`);
@@ -197,12 +198,13 @@ async function add(files) {
   return { id: last, errors };
 }
 
+const label = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
 const filters = [{ name: "Cours", extensions: FORMATS }];
-const view = (deck) => ({ ...deck, total: deck.chunks.length });
+const view = (deck) => ({ ...deck, name: title(deck), total: deck.chunks.length });
 
 async function save(id, extension, content) {
   const deck = read(id);
-  const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath("documents"), `${deck.name.replace(/[<>:"/\\|?*]/g, "-")} - révision.${extension}`) });
+  const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath("documents"), `${title(deck).replace(/[<>:"/\\|?*]/g, "-")} - révision.${extension}`) });
   if (!filePath) return;
   fs.writeFileSync(filePath, await content(view(deck)));
   shell.showItemInFolder(filePath);
@@ -236,24 +238,35 @@ const api = {
   state: () => ({
     ready: fs.existsSync(MODEL),
     downloading: !!downloading,
-    decks: all().map(summary).reverse(),
+    decks: all().map(summary),
   }),
   download: () => (downloading ??= download(MODEL, (p) => send("download", p)).finally(() => { downloading = null; })),
-  pick: async () => {
-    const { filePaths } = await dialog.showOpenDialog(win, { filters, properties: ["openFile", "multiSelections"] });
-    return add(filePaths);
-  },
-  add: (files) => add(files.map(String)),
-  open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck), { only: "cours" }) : "", maps: deck.parts.length ? toHTML(view(deck), { only: "cartes" }) : "", bilan: review(deck), faible: weak(review(deck)).length > 0, exercises: deck.parts.flatMap((p, part) => p.exercices.map((e, index) => ({ ...e, part, index, titre: p.titre }))) }; },
+  pick: async () => (await dialog.showOpenDialog(win, { filters, properties: ["openFile", "multiSelections"] })).filePaths,
+  add: (files, folder) => add(files.map(String), label(folder)),
+  open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck), { only: "cours" }) : "", maps: deck.parts.length ? toHTML(view(deck), { only: "cartes" }) : "" }; },
   resume: (id) => { write({ ...read(id), paused: false }); generate(id); },
   stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
   remove: async (id) => {
-    const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${read(id).name} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });
+    const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${title(read(id))} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });
     if (response === 0) { stop(id); fs.rmSync(file(id), { force: true }); for (const s of sets.all()) if (s.scope === id) sets.remove(s.id); }
     return response === 0;
   },
-  setFolder: (id, folder) => { write({ ...read(id), folder: String(folder).trim().slice(0, 60) }); send("change", id); },
-  study: (ids) => ids.map((id) => { const deck = read(id); return { ...toStudy(deck), parts: deck.parts, answers: deck.resultats ?? [] }; }),
+  rename: (id, name) => { if (label(name)) write({ ...read(id), name: label(name), named: true }); send("change", id); },
+  setFolder: (ids, folder) => { for (const id of ids) write({ ...read(id), folder: label(folder) }); send("change"); },
+  // Les quiz, examens et annales du dossier suivent son nouveau nom, même ceux en cours de création.
+  renameFolder: (from, to) => {
+    if (!from || !label(to)) return;
+    for (const deck of all()) if (deck.folder === from) write({ ...deck, folder: label(to) });
+    for (const box of [sets, annales]) for (const item of box.all()) if (item.scope === `dossier ${from}`) box.write({ ...item, scope: `dossier ${label(to)}` });
+    for (const task of creating) if (task.scope === `dossier ${from}`) task.scope = `dossier ${label(to)}`;
+    send("change");
+  },
+  removeFolder: (name) => {
+    if (all().some((d) => d.folder === name)) throw new Error("Ce dossier contient encore des documents.");
+    for (const box of [sets, annales]) for (const item of box.all()) if (item.scope === `dossier ${name}`) box.remove(item.id);
+  },
+  bilan: (ids) => ids.map((id) => { const deck = read(id), rows = review(deck); return { name: title(deck), rows, faible: weak(rows).length > 0 }; }),
+  study: (ids) => ids.map((id) => { const deck = read(id); return { ...toStudy(view(deck)), parts: deck.parts, answers: deck.resultats ?? [] }; }),
   answer: (id, r) => { const deck = read(id); if (merge(deck, [r])) write(deck); },
   readAnswer: async () => {
     const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters, properties: ["openFile"] });
@@ -286,7 +299,7 @@ const api = {
     transfer?.close();
     const decks = ids.map(read).filter((d) => d.parts.length);
     const scopes = new Set(decks.flatMap((d) => [d.id, d.folder && `dossier ${d.folder}`]));
-    const name = decks.length === 1 ? decks[0].name : `${decks.length} cours`;
+    const name = decks.length === 1 ? title(decks[0]) : `${decks.length} cours`;
     transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => s.kind === "quiz" && scopes.has(s.scope))) : "", onResults: importResults });
     return { url: transfer.url, qr: await QRCode.toDataURL(transfer.url, { width: 280, margin: 2 }) };
   },
@@ -327,7 +340,7 @@ async function check() {
 }
 
 app.whenReady().then(() => {
-  win = new BrowserWindow({ width: 1100, height: 760, minWidth: 720, minHeight: 500, autoHideMenuBar: true, title: "Potasse", webPreferences: { spellcheck: false, preload: path.join(import.meta.dirname, "preload.cjs") } });
+  win = new BrowserWindow({ width: 1200, height: 780, minWidth: 720, minHeight: 500, autoHideMenuBar: true, title: "Potasse", webPreferences: { spellcheck: false, preload: path.join(import.meta.dirname, "preload.cjs") } });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.loadFile(path.join(import.meta.dirname, "ui/index.html"));

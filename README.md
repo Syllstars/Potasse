@@ -11,7 +11,7 @@ Elle lit les PDF, les diaporamas PowerPoint, les documents Word et LibreOffice, 
 - des examens blancs notés sur 20, sur un cours ou sur tout un dossier, avec la possibilité d'importer des annales comme modèle ;
 - un bilan des réponses, et de nouveaux exercices sur les points faibles.
 
-Les cours se rangent dans des dossiers : écris le nom du dossier en haut du cours. « Tout le dossier » crée des quiz et des examens sur l'ensemble de ses cours.
+Les documents se rangent dans des dossiers de travail. Dans un dossier : lire chaque document, s'entraîner ou s'évaluer sur l'ensemble. On peut aussi s'entraîner sur un seul document.
 
 ## Installer
 
