@@ -2,10 +2,10 @@
 <html lang="fr">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
-<title>Exopont</title>
+<title>Potasse</title>
 <link rel="stylesheet" href="ui.css">
 <aside>
-  <h1>Exopont</h1>
+  <h1>Potasse</h1>
   <button id="add" class="main">Ajouter un cours</button>
   <nav id="decks" aria-label="Mes cours"></nav>
   <p class="soft">Tes documents et tes fiches restent sur ce PC.</p>
@@ -31,12 +31,23 @@
         <button id="pdf">Enregistrer en PDF</button>
         <button id="remove">Supprimer</button>
       </div>
+      <label class="soft">Dossier : <input id="folder" list="folders" maxlength="60" placeholder="Aucun"> <datalist id="folders"></datalist></label>
     </header>
     <p id="status" role="status"><progress></progress> <span></span> <button id="toggle"></button></p>
-    <div id="tabs"><button data-tab="fiche" aria-pressed="true">Fiche, cartes et quiz</button><button data-tab="exercises" aria-pressed="false">Exercices corrigés</button><button data-tab="bilan" aria-pressed="false">Bilan</button></div>
-    <iframe id="fiche" sandbox="allow-same-origin" title="Fiche de révision"></iframe>
+    <div id="tabs"><button data-tab="fiche" aria-pressed="true">Cours</button><button data-tab="maps" aria-pressed="false">Carte mentale</button><button data-tab="c" aria-pressed="false">Cartes mémoire</button><button data-tab="q" aria-pressed="false">Quiz</button><button data-tab="exercises" aria-pressed="false">Exercices</button><button data-tab="exam" aria-pressed="false">Examen blanc</button><button data-tab="bilan" aria-pressed="false">Bilan</button></div>
+    <iframe id="fiche" sandbox="allow-same-origin" title="Cours"></iframe>
+    <iframe id="maps" sandbox="allow-same-origin" title="Carte mentale" hidden></iframe>
+    <div id="study" class="study" hidden></div>
     <div id="exercises" hidden></div>
+    <div id="exam" class="study" hidden></div>
     <div id="bilan" hidden></div>
+  </section>
+  <section id="group" hidden>
+    <header>
+      <h2></h2>
+      <div><button class="main" data-t="q">Quiz du dossier</button><button data-t="c">Cartes mémoire du dossier</button><button data-t="exam">Examen blanc du dossier</button><button id="wifiAll">Envoyer le dossier vers l'iPhone</button></div>
+    </header>
+    <div class="study"></div>
   </section>
 </main>
 <dialog id="transfer">
@@ -56,5 +67,6 @@
     <div class="result"></div>
   </article>
 </template>
+<script src="../docs/reviser.js"></script>
 <script src="ui.js"></script>
 </html>

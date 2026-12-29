@@ -1,6 +1,6 @@
 {
-  "name": "exopont",
-  "version": "0.1.0",
+  "name": "potasse",
+  "version": "0.2.0",
   "type": "module",
   "main": "main.js",
   "dependencies": {
@@ -16,10 +16,10 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
-  "productName": "Exopont",
+  "productName": "Potasse",
   "private": true,
   "description": "Transforme des cours en fiches, quiz, cartes mentales et exercices corrigés, sans rien envoyer en ligne.",
-  "author": "Exopont",
+  "author": "Potasse",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -34,6 +34,7 @@
       "preload.cjs",
       "lib",
       "ui",
+      "docs/reviser.js",
       "node_modules/**/*",
       "!node_modules/@node-llama-cpp/*-cuda*/**",
       "!node_modules/@node-llama-cpp/*-vulkan/**",
@@ -50,7 +51,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": false,
       "language": "1036",
-      "artifactName": "Exopont-Installation.${ext}",
+      "artifactName": "Potasse-Installation.${ext}",
       "deleteAppDataOnUninstall": false
     },
     "asar": false

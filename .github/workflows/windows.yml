@@ -17,12 +17,12 @@ jobs:
       - run: npm test
       - run: npm run dist
       # Lance l'application fabriquée, télécharge l'IA, écrit une fiche et corrige une réponse, comme chez un utilisateur.
-      - run: node test/smoke.js "dist/win-unpacked/Exopont.exe" --avec-ia
+      - run: node test/smoke.js "dist/win-unpacked/Potasse.exe" --avec-ia
         timeout-minutes: 25
       - uses: actions/upload-artifact@v4
         with:
-          name: Exopont-Installation
-          path: dist/Exopont-Installation.exe
+          name: Potasse-Installation
+          path: dist/Potasse-Installation.exe
       # Prépare un brouillon de version pour le numéro de package.json, à publier à la main.
       # Une version déjà publiée n'est jamais modifiée : augmenter le numéro pour en préparer une autre.
       - if: github.ref == 'refs/heads/main'
@@ -31,7 +31,7 @@ jobs:
         run: |
           tag="v$(node -p "require('./package.json').version")"
           case "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" in
-            true) gh release upload "$tag" dist/Exopont-Installation.exe --clobber ;;
+            true) gh release upload "$tag" dist/Potasse-Installation.exe --clobber ;;
             false) echo "$tag est déjà publiée." ;;
-            *) gh release create "$tag" dist/Exopont-Installation.exe --draft --target main --title "Exopont $tag" --notes "Télécharge Exopont-Installation.exe puis lance-le. Le mode d'emploi est sur la page d'accueil du dépôt." ;;
+            *) gh release create "$tag" dist/Potasse-Installation.exe --draft --target main --title "Potasse $tag" --notes "Télécharge Potasse-Installation.exe puis lance-le. Le mode d'emploi est sur la page d'accueil du dépôt." ;;
           esac
