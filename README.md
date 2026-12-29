@@ -23,7 +23,7 @@ Il faut Windows 10 ou 11 en 64 bits, 8 Go de mémoire et 4 Go libres sur le disq
 
 ## Réviser sur l'iPhone
 
-Une seule fois : ouvre [cette page](https://syllstars.github.io/potasse/) dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Elle ne contient aucun cours.
+Une seule fois : ouvre [cette page](https://syllstars.github.io/Potasse/) dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Elle ne contient aucun cours.
 
 Pour chaque cours, avec l'iPhone sur le même Wi-Fi que le PC :
 
