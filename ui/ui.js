@@ -77,7 +77,7 @@ async function refresh() {
   if (ready && here) await show();
 }
 
-const TITLES = { c: "Cartes mémoire", quiz: "Quiz", exercices: "Exercices", examen: "Examen blanc", bilan: "Mon bilan", train: "M'entraîner" };
+const TITLES = { c: "Cartes mémoire", quiz: "Quiz", vraifaux: "Vrai ou faux", exercices: "Exercices", examen: "Examen blanc", bilan: "Mon bilan", train: "M'entraîner" };
 async function show() {
   const at = ++turn, d = decks.find((d) => d.id === doc), reading = screen === "fiche" || screen === "maps";
   document.body.classList.toggle("focus", playing);
@@ -146,7 +146,7 @@ async function home() {
 // S'entraîner et S'évaluer, sur le dossier ou sur le document ouvert.
 async function actions() {
   const { scope } = place();
-  const [quiz, exercices, examen] = await Promise.all(["quiz", "exercices", "examen"].map((k) => potasse.sets(scope, k)));
+  const [quiz, vraifaux, exercices, examen] = await Promise.all(["quiz", "vraifaux", "exercices", "examen"].map((k) => potasse.sets(scope, k)));
   const note = ({ list, creating }, none) => {
     if (creating.length) return "Création en cours";
     const last = list.find((s) => s.scores.length)?.scores.at(-1);
@@ -154,7 +154,7 @@ async function actions() {
   };
   const open = (name, text) => row(name, TITLES[name], text, () => go({ screen: name }));
   const cols = el("div", "", "cols"), train = el("section"), test = el("section");
-  train.append(el("h3", "S'entraîner"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
+  train.append(el("h3", "S'entraîner"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix")), open("vraifaux", note(vraifaux, "Repère les phrases fausses")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
   test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
   cols.append(train, test);
   return cols;
@@ -177,11 +177,11 @@ function play(t, items, again, end) {
   revise($("#body"), items, t, record, () => again().catch(fail), end);
 }
 
-const NEW = { quiz: "Créer un nouveau quiz", exercices: "Créer de nouveaux exercices", examen: "Créer un nouvel examen" };
-const NOUN = { quiz: "quiz", exercices: "exercice", examen: "examen" };
+const NEW = { quiz: "Créer un nouveau quiz", vraifaux: "Créer un nouveau vrai ou faux", exercices: "Créer de nouveaux exercices", examen: "Créer un nouvel examen" };
+const NOUN = { quiz: "quiz", vraifaux: "vrai ou faux", exercices: "exercice", examen: "examen" };
 // Ce qui a déjà été créé, à refaire, et de quoi en créer un nouveau.
 async function library(kind) {
-  const { scope, ids } = place();
+  const { scope, ids } = place(), t = { quiz: "q", vraifaux: "v", exercices: "e" }[kind];
   const [{ list, creating, annales }, all] = await Promise.all([potasse.sets(scope, kind), potasse.study(ids)]);
   const create = (options) => run(() => { potasse.createSet({ scope, ids, kind, ...options }).catch(fail); });
   const line = (title, note, onclick, remove) => {
@@ -201,7 +201,7 @@ async function library(kind) {
     const decks = await potasse.study(ids);
     if (kind === "examen") { start(); return exam($("#body"), set, decks); }
     if (kind === "exercices") return papers(pick(decks, "e", set.exercices));
-    play("q", pick(decks, "q", set.quiz), openSet(set), (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail));
+    play(t, pick(decks, t, set.quiz), openSet(set), (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail));
   };
   const nodes = [el("button", NEW[kind], { className: "main", onclick: create(), disabled: creating.length > 0 })];
   for (const c of creating) nodes.push(el("p", `Création en cours : ${many(c.done, "étape")} sur ${c.total}. Compte quelques minutes. Tu peux continuer à lire ton cours.`, "box"));
@@ -216,12 +216,12 @@ async function library(kind) {
     for (const a of annales) nodes.push(line(a.name, "Créer un sujet sur ce modèle", create({ annale: a.id }), () => potasse.removeAnnale(a.id)));
     nodes.push(el("button", "Importer une annale", { onclick: run(async () => { await potasse.addAnnale(scope); await refresh(); }) }));
   }
-  const t = { quiz: "q", exercices: "e" }[kind], every = t ? questions(all, t) : [];
+  const every = t ? questions(all, t) : [];
   const mixed = async () => {
     const items = questions(await potasse.study(ids), t).slice(0, limit());
-    if (t === "q") play("q", items, mixed); else papers(items);
+    if (t !== "e") play(t, items, mixed); else papers(items);
   };
-  if (every.length) nodes.push(line(kind === "quiz" ? "Toutes les questions" : "Tous les exercices", `${every.length} en tout${doc ? "" : ", 20 à la fois"}, en commençant par ce que tu n'as pas encore réussi`, mixed));
+  if (every.length) nodes.push(line({ q: "Toutes les questions", v: "Toutes les phrases", e: "Tous les exercices" }[t], `${every.length} en tout${doc ? "" : ", 20 à la fois"}, en commençant par ce que tu n'as pas encore réussi`, mixed));
   if (!list.length && !every.length && !creating.length) nodes.push(el("p", `Aucun ${NOUN[kind]} pour l'instant.`, "soft"));
   return nodes;
 }

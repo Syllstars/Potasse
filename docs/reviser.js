@@ -3,14 +3,17 @@ const el = (tag, text = "", props = {}) => Object.assign(document.createElement(
 const OWL = new URL("icon-180.png", document.currentScript.src).href;
 const lastByKey = (answers) => new Map([...answers].sort((a, b) => a.d.localeCompare(b.d)).map((a) => [`${a.t}${a.p}/${a.i}`, a]));
 
-const LISTS = { q: "quiz", c: "cartes", e: "exercices" };
+// Un vrai ou faux (v) est une question de quiz à deux choix ; ses réponses sont enregistrées comme celles du quiz.
+const LISTS = { q: "quiz", v: "quiz", c: "cartes", e: "exercices" };
+const isTrueFalse = (item) => item.choix?.length === 2;
 
 // Questions de tous les cours donnés. Ordre : jamais vues, puis ratées, puis réussies, mélangées s'il y a plusieurs cours.
 function questions(decks, t) {
   return decks.flatMap(({ id, name, parts, answers }) => {
     const last = lastByKey(answers);
-    return parts.flatMap((part, p) => part[LISTS[t]].map((item, i) => {
-      const a = last.get(`${t}${p}/${i}`);
+    return parts.flatMap((part, p) => part[LISTS[t]].flatMap((item, i) => {
+      if ((t === "q" || t === "v") && isTrueFalse(item) !== (t === "v")) return [];
+      const a = last.get(`${t === "v" ? "q" : t}${p}/${i}`);
       return { ...item, id, p, i, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
     }));
   }).sort((a, b) => a.rank - b.rank || a.mix - b.mix);
@@ -62,7 +65,7 @@ function check(text, accept, others = []) {
   return accept.some((a) => { const w = wordsOf(a), full = wordsOf(a, true); return w.length === typed.length && w.every((x, i) => oneTypo(typed[i], x) || oneTypo(raw[i], full[i])); }) && "faute";
 }
 
-// Déroule les questions dans `box`. t : "q" (quiz) ou "c" (cartes). record(id, réponse) enregistre, again() recommence, end(bonnes, total) à la fin.
+// Déroule les questions dans `box`. t : "q" (quiz), "v" (vrai ou faux) ou "c" (cartes). record(id, réponse) enregistre, again() recommence, end(bonnes, total) à la fin.
 function revise(box, items, t, record, again, end) {
   let at = 0, good = 0;
   const queue = [...items]; // une carte ratée revient une fois à la fin, sans changer le résultat
@@ -73,7 +76,7 @@ function revise(box, items, t, record, again, end) {
       const head = el("div", "", "at"), first = at < items.length;
       head.append(el("progress", "", { max: queue.length, value: at + 1 }), first ? `${at + 1} sur ${items.length}` : `Encore ${queue.length - at}`);
       box.replaceChildren(head, el("p", (first ? "" : "À revoir · ") + queue[at].titre, "soft"));
-      return (t === "q" ? question : card)(queue[at]);
+      return (t === "c" ? card : question)(queue[at]);
     }
     box.replaceChildren(items.length ? say(`Terminé : ${good} sur ${items.length}.`, good === items.length ? "Tout est juste, bravo !" : "Recommence pour revoir ce que tu as raté.") : el("p", "Rien ici pour l'instant.", "box"));
     if (items.length) { end?.(good, items.length); box.append(el("button", "Recommencer", { className: "main", onclick: again })); }
@@ -85,7 +88,7 @@ function revise(box, items, t, record, again, end) {
     node.append(el("img", "", { src: OWL, alt: "" }), words);
     return node;
   };
-  const save = (item, ok) => record(item.id, { t, p: item.p, i: item.i, ok, d: new Date().toISOString() });
+  const save = (item, ok) => record(item.id, { t: t === "v" ? "q" : t, p: item.p, i: item.i, ok, d: new Date().toISOString() });
 
   function card(item) {
     const { ask, hint, answer, accept } = toWrite(item), first = at < items.length;
@@ -117,10 +120,10 @@ function revise(box, items, t, record, again, end) {
       buttons[item.bonne].classList.add("v");
       if (!ok) buttons[k].classList.add("f");
       const go = el("button", at + 1 < items.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", item.explication), go);
+      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !isTrueFalse(item) ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), go);
       go.scrollIntoView({ block: "nearest" });
-    } }); b.append(el("b", "ABCDEF"[k]), el("span", c)); return b; });
-    box.append(...buttons);
+    } }); b.append(...(isTrueFalse(item) ? [] : [el("b", "ABCDEF"[k])]), el("span", c)); return b; });
+    if (isTrueFalse(item)) { const two = el("div", "", "two"); two.append(...buttons); box.append(two); } else box.append(...buttons);
   }
   step();
 }

@@ -107,7 +107,10 @@ function bilan(folder) {
       if (c.written) box.append(el("small", `${c.written} exercice${c.written > 1 ? "s" : ""} à faire corriger par le PC`));
       if (c.missed.length) {
         const more = el("details"), ul = el("ul");
-        ul.append(...c.missed.map((q) => { const li = el("li", q.question); li.append(el("small", q.reponse ?? q.choix[q.bonne])); return li; }));
+        ul.append(...c.missed.map((q) => { if (isTrueFalse(q)) return el("li", q.explication);
+          const li = el("li", q.question);
+          li.append(el("small", q.reponse ?? q.choix[q.bonne]));
+          return li; }));
         more.append(el("summary", `À revoir (${c.missed.length})`), ul);
         box.append(more);
       }
@@ -126,7 +129,7 @@ async function copyResults(e) {
   catch { e.target.replaceWith(el("p", "Copie ce texte et colle-le sur la page du PC :"), el("textarea", text, { rows: 5, readOnly: true })); }
 }
 
-const TABS = { fiche: "Cours", schemas: "Carte mentale", c: "Cartes mémoire", q: "Quiz", e: "Exercices" };
+const TABS = { fiche: "Cours", schemas: "Carte mentale", c: "Cartes mémoire", q: "Quiz", v: "Vrai ou faux", e: "Exercices" };
 function open(id, tab = "fiche") {
   const deck = load("deck-" + id);
   if (!deck) return home();
@@ -141,7 +144,7 @@ function open(id, tab = "fiche") {
   main.className = tab === "fiche" || tab === "schemas" ? "frame" : "";
   if (tab === "e") exercises(deck);
   else if (tab === "c") revise(main, questions([load1(id)], "c"), "c", record, () => open(id, "c"));
-  else if (tab === "q") quizzes(id, [load1(id)]);
+  else if (tab === "q" || tab === "v") quizzes(id, [load1(id)], tab);
   else page(deck[tab], TABS[tab]);
 }
 
@@ -152,18 +155,18 @@ function page(html, title) {
 }
 
 // Les quiz créés sur le PC pour ce cours ou ce dossier, puis toutes les questions.
-function quizzes(scope, decks) {
-  const start = (get) => () => { const items = get(); revise(main, items, "q", record, start(get)); };
+function quizzes(scope, decks, t) {
+  const start = (get) => () => { const items = get(); revise(main, items, t, record, start(get)); };
   const fresh = () => decks.map(({ id }) => load1(id));
-  const every = questions(decks, "q");
-  const rows = load("sujets", []).filter((s) => s.scope === scope).map((s) => ({ name: s.name, n: pick(decks, "q", s.quiz).length, get: () => pick(fresh(), "q", s.quiz) })).filter((s) => s.n);
-  if (every.length) rows.push({ name: "Toutes les questions", n: every.length, get: () => questions(fresh(), "q").slice(0, decks.length > 1 ? 20 : undefined) });
+  const every = questions(decks, t);
+  const rows = load("sujets", []).filter((s) => s.scope === scope && (s.kind === "vraifaux") === (t === "v")).map((s) => ({ name: s.name, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) })).filter((s) => s.n);
+  if (every.length) rows.push({ name: t === "v" ? "Toutes les phrases" : "Toutes les questions", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
   main.replaceChildren(...rows.map(({ name, n, get }) => {
     const b = el("button", name, { onclick: start(get) });
-    b.append(el("small", `${n} question${n > 1 ? "s" : ""}`));
+    b.append(el("small", `${n} ${t === "v" ? "phrase" : "question"}${n > 1 ? "s" : ""}`));
     return b;
   }));
-  if (!rows.length) main.append(el("p", "Aucun quiz pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.", "box"));
+  if (!rows.length) main.append(el("p", `${t === "v" ? "Aucun vrai ou faux" : "Aucun quiz"} pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.`, "box"));
 }
 
 // Un dossier : s'entraîner sur tous ses documents, ou en ouvrir un.
@@ -173,10 +176,10 @@ function openFolder(folder, tab) {
   if (!tab) {
     top(folder, home, "Mes cours");
     const open = (key, note) => { const b = el("button", TABS[key], { onclick: () => openFolder(folder, key) }); b.append(el("small", note)); return b; };
-    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Écris le mot qui va avec la définition"), open("q", "Des questions à choix"), (() => { const b = el("button", "Mon bilan", { onclick: () => bilan(folder) }); b.append(el("small", "Tes réussites et ce qu'il faut revoir")); return b; })(), el("h2", "Lire un document"), ...list.map(courseButton), el("button", "Renommer le dossier", { className: "button", onclick: () => askName(folder) }));
+    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Écris le mot qui va avec la définition"), open("q", "Des questions à choix"), open("v", "Repère les phrases fausses"), (() => { const b = el("button", "Mon bilan", { onclick: () => bilan(folder) }); b.append(el("small", "Tes réussites et ce qu'il faut revoir")); return b; })(), el("h2", "Lire un document"), ...list.map(courseButton), el("button", "Renommer le dossier", { className: "button", onclick: () => askName(folder) }));
   }
   top(TABS[tab], () => openFolder(folder), folder);
-  if (tab === "q") return quizzes("dossier " + folder, ids.map(load1));
+  if (tab !== "c") return quizzes("dossier " + folder, ids.map(load1), tab);
   revise(main, questions(ids.map(load1), "c").slice(0, 20), "c", record, () => openFolder(folder, "c"));
 }
 

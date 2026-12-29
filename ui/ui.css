@@ -46,3 +46,4 @@ dialog{width:min(92vw,460px);padding:26px;border:1px solid var(--line);border-ra
 #transfer{text-align:center}#url{user-select:text}#done{width:100%;margin-top:12px}
 body.drag main{outline:3px dashed var(--mark);outline-offset:-10px}
 .hint{font-size:1.1rem}#body form>button{display:block;width:100%;min-height:48px;margin-top:10px}#body>input{display:block}#body form>button{text-align:center}
+.two .choice{flex:1;justify-content:center;font-size:1.1rem}

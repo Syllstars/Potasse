@@ -120,7 +120,7 @@ async function next() {
 
 let demand = Promise.resolve();
 const creating = []; // créations en cours : { scope, kind, done, total }
-const LABELS = { quiz: "Quiz", exercices: "Exercices", examen: "Examen" };
+const LABELS = { quiz: "Quiz", vraifaux: "Vrai ou faux", exercices: "Exercices", examen: "Examen" };
 
 // Un morceau du cours pris au hasard : moins à lire pour l'IA, et des questions différentes à chaque fois.
 function excerpt(text, max = 3500) {
@@ -144,7 +144,7 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
         ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed, taux: r.taux }))).sort((a, b) => a.taux - b.taux)
         : decks.flatMap((d) => d.parts.map((part, p) => ({ id: d.id, p, used: part.quiz.length + part.exercices.length * 3 + Math.random() }))).sort((a, b) => a.used - b.used);
       if (!slots.length) throw new Error(focus ? "Aucun point faible pour l'instant." : "Attends que la première partie du cours soit prête.");
-      let plan = Array(3).fill({ quiz: { n: 4 }, exercices: { exercise: true }, examen: { n: 3, exercise: true } }[kind]);
+      let plan = Array(3).fill({ quiz: { n: 4 }, vraifaux: { pairs: 4 }, exercices: { exercise: true }, examen: { n: 3, exercise: true } }[kind]);
       if (annale) {
         const source = annales.read(annale);
         if (!source.questions) { source.questions = await ai.annale(source.text); annales.write(source); }
@@ -319,7 +319,7 @@ const api = {
     const decks = ids.map(read).filter((d) => d.parts.length);
     const scopes = new Set(decks.flatMap((d) => [d.id, d.folder && `dossier ${d.folder}`]));
     const name = decks.length === 1 ? title(decks[0]) : `${decks.length} cours`;
-    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => s.kind === "quiz" && scopes.has(s.scope))) : "", onResults: importResults });
+    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => ["quiz", "vraifaux"].includes(s.kind) && scopes.has(s.scope))) : "", onResults: importResults });
     return { url: transfer.url, qr: await QRCode.toDataURL(transfer.url, { width: 280, margin: 2 }) };
   },
   closeTransfer: () => { transfer?.close(); transfer = null; },

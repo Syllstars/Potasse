@@ -6,7 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
-import { clean, cleanQuiz, keepGood, cleanCorrection, parseLines } from "../lib/ai.js";
+import { clean, cleanQuiz, keepGood, trueOrFalse, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
 import { openTransfer } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
@@ -183,4 +183,14 @@ test("vérifie les réponses écrites des cartes mémoire", () => {
   assert.deepEqual([free.answer, free.hint], ["fluidité", "Le cholestérol règle la _____ de la membrane."]);
   const long = card("Transport actif secondaire par symport", "x");
   assert.deepEqual([long.answer, long.hint], ["secondaire", "Transport actif _____ par symport"]);
+});
+
+test("fabrique des vrai ou faux équilibrés et montre la phrase juste au bilan", () => {
+  const pairs = ["osmose", "mitose", "pompe", "canal"].map((w) => ({ juste: `La ${w} existe.`, fausse: `La ${w} est absente.` }));
+  const made = trueOrFalse([...pairs, { juste: "Il y en a 12.", fausse: "Il y en a 3." }, { juste: "Pareil.", fausse: "pareil" }], "Un cours sans chiffre.");
+  assert.equal(made.length, 4);
+  for (const q of made) assert.equal(q.question === q.explication, q.bonne === 0);
+  assert.deepEqual(trueOrFalse(pairs, "", [pairs[0].fausse]).map((q) => q.explication), pairs.slice(1).map((p) => p.juste));
+  const deck = { parts: [{ titre: "A", cartes: [], exercices: [], quiz: [{ question: "Faux.", choix: ["Vrai", "Faux"], bonne: 1, explication: "Juste." }] }], resultats: [{ t: "q", p: 0, i: 0, ok: false, d: "2026-01-01" }] };
+  assert.deepEqual(review(deck)[0].missed, ["Juste."]);
 });
