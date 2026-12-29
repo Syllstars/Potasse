@@ -312,6 +312,16 @@ for (const [name, handler] of Object.entries(api))
     try { return { value: await handler(...args) }; } catch (e) { console.error(e); return { error: e.message }; }
   });
 
+// Libère l'IA avant de fermer : fermer avec le modèle encore chargé peut faire planter Windows à la sortie.
+// Chaque fichier est écrit d'un coup, donc quitter pendant une préparation ne perd que la partie en cours.
+async function quit(code = 0) {
+  app.releaseSingleInstanceLock(); // rouvrir tout de suite doit marcher
+  waiting.length = 0;
+  job?.controller.abort();
+  await Promise.race([ai && ai.then((a) => a.close()).catch(console.error), new Promise((done) => setTimeout(done, 5000))]);
+  app.exit(code);
+}
+
 // Contrôle automatique après fabrication : fenêtre, moteur d'IA et lecture d'image répondent-ils ?
 async function check() {
   try {
@@ -335,7 +345,8 @@ async function check() {
       if (!part.points.length || !made.quiz.length || correction.note !== 0) throw new Error("Réponse de l'IA inattendue.");
     }
     console.log("VERIFICATION OK", llama.cpuMathCores, "coeurs");
-    app.exit(0);
+    await llama.dispose();
+    await quit();
   } catch (e) { console.error(e); app.exit(1); }
 }
 
@@ -348,4 +359,4 @@ app.whenReady().then(() => {
   // Reprend seul le travail interrompu (PC éteint, mise à jour), sauf les fiches mises en pause.
   else if (fs.existsSync(MODEL)) for (const deck of all()) if (unfinished(deck) && !deck.paused) generate(deck.id);
 });
-app.on("window-all-closed", () => app.quit());
+app.on("window-all-closed", () => quit());
