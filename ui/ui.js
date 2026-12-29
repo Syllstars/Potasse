@@ -38,9 +38,10 @@ async function show() {
   $("#status span").textContent = !d.running ? `En pause à ${d.done} parties sur ${d.total}.`
     : d.done === d.total ? "Écriture de la synthèse…"
     : `Partie ${d.done + 1} sur ${d.total} en préparation${minutes ? `, encore ${minutes} min environ` : ", plusieurs minutes par partie"}. Tu peux déjà lire ce qui est prêt.`;
-  for (const b of ["#phone", "#pdf"]) $(b).disabled = !d.done;
+  for (const b of ["#wifi", "#phone", "#pdf"]) $(b).disabled = !d.done;
+  if (!practising) bilan(d);
   // Ne recharge que si le contenu a changé, pour ne pas effacer un quiz ou une réponse en cours.
-  const version = d.id + d.html.length;
+  const version = d.id + d.html.length + JSON.stringify(d.exercises.map((e) => e.date ?? 0));
   if (version === shown) return;
   const same = shown?.startsWith(d.id);
   shown = version;
@@ -48,6 +49,11 @@ async function show() {
   frame.onload = () => frame.contentWindow.scrollTo(0, top);
   frame.srcdoc = d.html || "<style>:root{color-scheme:light dark}</style><p style='font:16px system-ui;padding:20px'>La première partie arrive…";
   if (!same) $("#exercises").replaceChildren();
+  // Une réponse arrivée du téléphone remplace le bloc affiché, sauf si on est en train d'y écrire.
+  $("#exercises").querySelectorAll("article").forEach((node, i) => {
+    const e = d.exercises[i], area = $("textarea", node);
+    if ((e.reponse ?? "") !== area.value && !e.correction && e.reponse && document.activeElement !== area) node.replaceWith(exercise(d.id, e));
+  });
   const have = $("#exercises").querySelectorAll("article").length;
   if (!have) $("#exercises").replaceChildren(...(d.exercises.length ? [] : [el("p", "Les exercices apparaîtront ici dès que la première partie sera prête.")]));
   $("#exercises").append(...d.exercises.slice(have).map((e) => exercise(d.id, e)));
@@ -72,6 +78,40 @@ function exercise(id, e) {
   return node;
 }
 
+let practising = false;
+function bilan(d) {
+  const box = $("#bilan");
+  if (!d.bilan.some((r) => r.total)) return box.replaceChildren(el("p", "Le bilan apparaîtra quand des résultats arriveront de l'iPhone, ou quand un exercice aura été corrigé ici."));
+  const table = el("table");
+  const head = el("tr");
+  head.append(el("th", "Partie"), el("th", "Réussite"));
+  table.append(head, ...d.bilan.map((r) => {
+    const tr = el("tr"), score = el("td");
+    if (r.total) score.append(Object.assign(document.createElement("meter"), { value: r.taux, low: 0.5, high: 0.8, optimum: 1 }), ` ${Math.round(r.taux * 100)} % sur ${r.total}`);
+    else score.textContent = "Pas encore travaillée";
+    tr.append(el("td", r.titre), score);
+    return tr;
+  }));
+  const missed = d.bilan.flatMap((r) => r.missed);
+  const ul = el("ul");
+  ul.append(...missed.map((m) => el("li", m)));
+  const todo = el("div");
+  if (missed.length) todo.append(el("h3", "À revoir"), ul);
+  if (d.faible) {
+    const b = el("button", "Créer des exercices sur mes points faibles", "main"), wait = el("p", "", "soft");
+    b.onclick = async () => {
+      fail(); b.disabled = practising = true;
+      wait.textContent = "L'IA prépare de nouvelles questions, quelques minutes…";
+      let text = "";
+      try { text = `${await exopont.practice(d.id)} nouvelles questions ajoutées. Renvoie le cours vers l'iPhone pour les faire.`; } catch (e) { fail(e); }
+      practising = false;
+      if (current === d.id) { await refresh(); box.prepend(el("p", text)); }
+    };
+    todo.append(b, wait);
+  }
+  box.replaceChildren(table, todo);
+}
+
 const LABELS = { juste: "Juste", incomplet: "Incomplet", faux: "Erreur", absent: "Oublié" };
 function result(node, { lignes, note, sur, conseil }) {
   const ul = el("ul");
@@ -90,6 +130,9 @@ function result(node, { lignes, note, sur, conseil }) {
 
 const added = async ({ id, errors }) => { if (id) current = id; await refresh(); if (errors.length) fail(errors.join("\n")); };
 on("#add", async () => added(await exopont.pick()));
+on("#wifi", async () => { const { url, qr } = await exopont.openTransfer(current); $("#qr").src = qr; $("#url").textContent = url; $("#transfer").showModal(); });
+$("#done").onclick = () => $("#transfer").close();
+$("#transfer").onclose = () => exopont.closeTransfer();
 on("#phone", () => exopont.exportPhone(current));
 on("#pdf", () => exopont.exportPDF(current));
 on("#remove", async () => { if (await exopont.remove(current)) { shown = null; await refresh(); } });

@@ -9,6 +9,7 @@
     "fflate": "^0.8.4",
     "node-llama-cpp": "^3.22.5",
     "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <title>Exopont</title>
 <link rel="stylesheet" href="ui.css">
 <aside>
@@ -26,17 +26,27 @@
     <header>
       <h2 id="name"></h2>
       <div>
-        <button id="phone">Exporter pour le téléphone</button>
-        <button id="pdf">Exporter en PDF</button>
+        <button id="wifi" class="main">Envoyer vers l'iPhone</button>
+        <button id="phone">Enregistrer la page</button>
+        <button id="pdf">Enregistrer en PDF</button>
         <button id="remove">Supprimer</button>
       </div>
     </header>
     <p id="status" role="status"><progress></progress> <span></span> <button id="toggle"></button></p>
-    <div id="tabs"><button data-tab="fiche" aria-pressed="true">Fiche, cartes et quiz</button><button data-tab="exercises" aria-pressed="false">Exercices corrigés</button></div>
+    <div id="tabs"><button data-tab="fiche" aria-pressed="true">Fiche, cartes et quiz</button><button data-tab="exercises" aria-pressed="false">Exercices corrigés</button><button data-tab="bilan" aria-pressed="false">Bilan</button></div>
     <iframe id="fiche" sandbox="allow-same-origin" title="Fiche de révision"></iframe>
     <div id="exercises" hidden></div>
+    <div id="bilan" hidden></div>
   </section>
 </main>
+<dialog id="transfer">
+  <h2>Échanger avec l'iPhone</h2>
+  <p>Mets l'iPhone sur le même Wi-Fi que ce PC, puis scanne ce code avec l'appareil photo.</p>
+  <img id="qr" alt="Code à scanner" width="280" height="280">
+  <p class="soft" id="url"></p>
+  <p class="soft">Si Windows demande l'autorisation pour les réseaux privés, accepte. L'échange s'arrête quand tu fermes cette fenêtre.</p>
+  <button id="done" class="main">Terminer</button>
+</dialog>
 <template id="exercise">
   <article>
     <p class="soft"></p>

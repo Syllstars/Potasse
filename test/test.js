@@ -6,6 +6,8 @@ import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
 import { clean, cleanCorrection } from "../lib/ai.js";
+import { readResults, merge, review, weak } from "../lib/bilan.js";
+import { openTransfer } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { toHTML } from "../lib/export.js";
@@ -86,4 +88,32 @@ test("la correction ne croit pas l'IA sur parole", () => {
 test("l'export échappe le texte et n'a pas de script", () => {
   const html = toHTML({ name: "<script>x</script>", unit: null, total: 1, synthesis: null, parts: [{ from: 1, to: 1, ...clean(raw, source), exercices: [{ enonce: "E", attendus: ["a"] }] }] });
   assert.doesNotMatch(html, /<script/);
+});
+
+test("les résultats du téléphone font le bilan, sans compter double", () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  const deck = { parts: [{ titre: "A", cartes: [{ question: "c0" }], quiz: [{ question: "q0" }, { question: "q1" }], exercices: [{ enonce: "e", attendus: ["a"] }] }] };
+  const text = JSON.stringify({ type: "exopont-resultats", cours: [{ id, reponses: [
+    { t: "q", p: 0, i: 0, ok: false, d: "2026-01-01T10:00:00Z" }, { t: "q", p: 0, i: 0, ok: true, d: "2026-01-02T10:00:00Z" },
+    { t: "q", p: 0, i: 1, ok: false, d: "2026-01-02T10:01:00Z" }, { t: "c", p: 9, i: 0, ok: true, d: "2026-01-02T10:01:00Z" },
+    { t: "e", p: 0, i: 0, texte: "ma réponse", d: "2026-01-02T10:02:00Z" }, { t: "x" },
+  ] }, { id: "../mauvais", reponses: [] }] });
+  const [course, ...others] = readResults(text);
+  assert.equal(others.length, 0);
+  assert.equal(merge(deck, course.reponses), 4);
+  assert.equal(merge(deck, course.reponses), 0);
+  assert.equal(deck.parts[0].exercices[0].reponse, "ma réponse");
+  const [row] = review(deck);
+  assert.deepEqual([row.total, row.taux, row.missed], [2, 0.5, ["q1"]]);
+  assert.equal(weak([row]).length, 1);
+  assert.throws(() => readResults("bonjour"), /résultats Exopont/);
+});
+
+test("l'échange exige l'adresse secrète", async () => {
+  const { url, close } = await openTransfer({ name: "A", payload: "{}", onResults: async (t) => `reçu ${t}` });
+  try {
+    assert.equal(await (await fetch(url + "cours")).text(), "{}");
+    assert.equal((await fetch(new URL("/cours", url))).status, 404);
+    assert.equal(await (await fetch(url + "resultats", { method: "POST", body: "x" })).text(), "reçu x");
+  } finally { close(); }
 });

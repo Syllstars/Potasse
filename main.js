@@ -5,7 +5,10 @@ import { randomUUID } from "node:crypto";
 import { extract, chunk, FORMATS } from "./lib/extract.js";
 import { loadAI } from "./lib/ai.js";
 import { withOCR, readImage } from "./lib/ocr.js";
-import { toHTML } from "./lib/export.js";
+import QRCode from "qrcode";
+import { readResults, merge, review, weak } from "./lib/bilan.js";
+import { openTransfer } from "./lib/transfer.js";
+import { toHTML, toPhone } from "./lib/export.js";
 import { download } from "./lib/model.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -21,7 +24,7 @@ const DECKS = path.join(DATA, "fiches");
 const MODEL = process.env.EXOPONT_MODEL ?? path.join(DATA, "modele.gguf");
 fs.mkdirSync(DECKS, { recursive: true });
 
-let win, ai, downloading;
+let win, ai, downloading, transfer;
 const jobs = new Map(); // fiches en cours : id -> AbortController
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
@@ -93,6 +96,17 @@ async function save(id, extension, content) {
   shell.showItemInFolder(filePath);
 }
 
+function importResults(text) {
+  let added = 0;
+  for (const { id, reponses } of readResults(text)) {
+    if (!fs.existsSync(file(id))) continue;
+    const deck = read(id);
+    const n = merge(deck, reponses);
+    if (n) { write(deck); added += n; send("change", id); }
+  }
+  return added ? `${added} réponses reçues. Regarde le bilan sur le PC.` : "Aucune nouvelle réponse.";
+}
+
 async function pdf(deck) {
   const page = new BrowserWindow({ show: false, webPreferences: { javascript: false, spellcheck: false } });
   const tmp = path.join(app.getPath("temp"), `exopont-${randomUUID()}.html`);
@@ -118,7 +132,7 @@ const api = {
     return add(filePaths);
   },
   add: (files) => add(files.map(String)),
-  open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck)) : "", exercises: deck.parts.flatMap((p, part) => p.exercices.map((e, index) => ({ ...e, part, index, titre: p.titre }))) }; },
+  open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck)) : "", bilan: review(deck), faible: weak(review(deck)).length > 0, exercises: deck.parts.flatMap((p, part) => p.exercices.map((e, index) => ({ ...e, part, index, titre: p.titre }))) }; },
   resume: (id) => { generate(id); },
   stop: (id) => jobs.get(id)?.abort(),
   remove: async (id) => {
@@ -135,10 +149,33 @@ const api = {
     if (!answer) throw new Error("Écris d'abord ta réponse.");
     const correction = await (await engine()).correct(read(id).parts[part].exercices[index], answer);
     const deck = read(id);
-    Object.assign(deck.parts[part].exercices[index], { reponse: answer, correction });
+    Object.assign(deck.parts[part].exercices[index], { reponse: answer, date: new Date().toISOString(), correction });
     write(deck);
     return correction;
   },
+  practice: async (id) => {
+    const { parts, chunks } = read(id);
+    const rows = weak(review(read(id)));
+    if (!rows.length) throw new Error("Aucun point faible pour l'instant.");
+    let count = 0;
+    for (const row of rows) {
+      const { quiz, exercice } = await (await engine()).practice(chunks[row.part].text, row.missed, parts[row.part].quiz);
+      const deck = read(id);
+      deck.parts[row.part].quiz.push(...quiz);
+      deck.parts[row.part].exercices.push(exercice);
+      write(deck);
+      count += quiz.length + 1;
+      send("change", id);
+    }
+    return count;
+  },
+  openTransfer: async (id) => {
+    transfer?.close();
+    const deck = read(id);
+    transfer = await openTransfer({ name: deck.name, payload: deck.parts.length ? toPhone(view(deck)) : "", onResults: importResults });
+    return { url: transfer.url, qr: await QRCode.toDataURL(transfer.url, { width: 280, margin: 2 }) };
+  },
+  closeTransfer: () => { transfer?.close(); transfer = null; },
   exportPhone: (id) => save(id, "html", toHTML),
   exportPDF: (id) => save(id, "pdf", pdf),
 };
