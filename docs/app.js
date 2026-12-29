@@ -34,10 +34,19 @@ function top(title, up, label) {
   main.className = "";
   main.scrollTop = 0;
 }
+// Quiz et cartes d'un cours, d'après la dernière réponse à chaque question. Les exercices écrits se corrigent sur le PC.
+function score(id) {
+  const last = [...lastByKey(answers(id)).values()], known = last.filter((a) => a.t !== "e"), { parts } = load("deck-" + id);
+  return {
+    good: known.filter((a) => a.ok).length, total: known.length,
+    missed: known.filter((a) => !a.ok).flatMap((a) => parts[a.p]?.[LISTS[a.t]][a.i] ?? []),
+    written: last.filter((a) => a.t === "e" && a.texte.trim()).length,
+  };
+}
 const courseButton = ({ id, name }) => {
   const b = el("button", name, { onclick: () => open(id) });
-  const known = [...lastByKey(answers(id)).values()].filter((a) => a.t !== "e");
-  b.append(el("small", known.length ? `${known.filter((a) => a.ok).length} bonnes réponses sur ${known.length}` : "Pas encore commencé"));
+  const { good, total } = score(id);
+  b.append(el("small", total ? `${good} sur ${total} réussi${good > 1 ? "s" : ""}` : "Pas encore commencé"));
   return b;
 };
 
@@ -53,14 +62,47 @@ function home() {
   if (!list.length) main.append(el("p", "Aucun cours pour l'instant. Ajoute celui que tu as préparé sur le PC."));
   if (!list.length && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent))
     main.append(el("p", "D'abord, installe Potasse : touche Partager, puis « Sur l'écran d'accueil », et ouvre-le depuis son icône.", { className: "box" }));
+  if (list.length) main.append(el("button", "Mon bilan", { className: "button", onclick: () => bilan() }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
   if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { addCourse(await (await fetch("exemple.json")).text()); home(); } }));
-  if (list.some(({ id }) => answers(id).length)) main.append(el("button", "Copier mon bilan", { className: "button", onclick: copyResults }));
+}
+
+// Le bilan de tous les cours, ou d'un seul dossier.
+function bilan(folder) {
+  top("Mon bilan", folder ? () => openFolder(folder) : home, folder ?? "Mes cours");
+  const list = courses().filter((c) => !folder || c.folder === folder).map((c) => ({ ...c, ...score(c.id) }));
+  const line = (tag, title, group) => {
+    const good = group.reduce((n, c) => n + c.good, 0), total = group.reduce((n, c) => n + c.total, 0), node = el("div", "", "score");
+    node.append(el(tag, title), el("b", total ? `${Math.round((good / total) * 100)} %` : "–"));
+    if (total) node.append(el("meter", "", { value: good / total, low: 0.5, high: 0.8, optimum: 1 }), el("small", `${good} sur ${total} réussi${good > 1 ? "s" : ""}`));
+    else node.append(el("small", "Pas encore commencé"));
+    return node;
+  };
+  const names = [...new Set(list.map((c) => c.folder || ""))].sort((a, b) => !a - !b || byName(a, b));
+  main.replaceChildren(...names.flatMap((name) => {
+    const inside = list.filter((c) => (c.folder || "") === name).sort((a, b) => byName(a.name, b.name));
+    return [...(name ? [line("h2", name, inside)] : []), ...inside.map((c) => {
+      const box = el("div", "", "box");
+      box.append(line("h3", c.name, [c]));
+      if (c.written) box.append(el("small", `${c.written} exercice${c.written > 1 ? "s" : ""} à faire corriger par le PC`));
+      if (c.missed.length) {
+        const more = el("details"), ul = el("ul");
+        ul.append(...c.missed.map((q) => { const li = el("li", q.question); li.append(el("small", q.reponse ?? q.choix[q.bonne])); return li; }));
+        more.append(el("summary", `À revoir (${c.missed.length})`), ul);
+        box.append(more);
+      }
+      return box;
+    })];
+  }));
+  if (!courses().some(({ id }) => answers(id).length)) return main.append(el("p", "Fais un quiz ou des cartes mémoire : tes résultats s'afficheront ici.", "soft"));
+  const steps = el("ol");
+  steps.append(...["Touche « Copier pour le PC » ci-dessous.", "Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le code avec l'appareil photo.", "Sur la page qui s'ouvre, colle dans la case « Envoyer mon bilan »."].map((t) => el("li", t.replace(/« /g, "«\u00a0").replace(/ »/g, "\u00a0»"))));
+  main.append(el("h2", "Envoyer mon bilan au PC"), el("p", "Sur le PC, tu pourras faire corriger tes exercices écrits et créer un examen sur tes points faibles.", "soft"), steps, el("button", "Copier pour le PC", { className: "main", onclick: copyResults }));
 }
 
 async function copyResults(e) {
   const text = JSON.stringify({ type: "potasse-resultats", cours: courses().map(({ id }) => ({ id, reponses: answers(id) })) });
-  try { await navigator.clipboard.writeText(text); e.target.textContent = "Copié ! Colle-le sur la page du PC."; }
+  try { await navigator.clipboard.writeText(text); e.target.textContent = "Copié ! Scanne maintenant le code du PC."; }
   catch { e.target.replaceWith(el("p", "Copie ce texte et colle-le sur la page du PC :"), el("textarea", text, { rows: 5, readOnly: true })); }
 }
 
@@ -110,7 +152,7 @@ function openFolder(folder, tab) {
   if (!tab) {
     top(folder, home, "Mes cours");
     const open = (key, note) => { const b = el("button", TABS[key], { onclick: () => openFolder(folder, key) }); b.append(el("small", note)); return b; };
-    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Retenir les définitions"), open("q", "Des questions à choix"), el("h2", "Lire un document"), ...list.map(courseButton));
+    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Retenir les définitions"), open("q", "Des questions à choix"), (() => { const b = el("button", "Mon bilan", { onclick: () => bilan(folder) }); b.append(el("small", "Tes réussites et ce qu'il faut revoir")); return b; })(), el("h2", "Lire un document"), ...list.map(courseButton));
   }
   top(TABS[tab], () => openFolder(folder), folder);
   if (tab === "q") return quizzes("dossier " + folder, ids.map(load1));

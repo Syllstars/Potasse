@@ -21,3 +21,5 @@ dialog{width:min(92vw,440px);border:1px solid var(--line);border-radius:14px;bac
 .at{display:flex;align-items:center;gap:14px;font-weight:600}progress{appearance:none;border:0;height:7px;border-radius:9px;background:var(--line);overflow:hidden}progress::-webkit-progress-bar{background:var(--line);border-radius:9px}progress::-webkit-progress-value{background:var(--accent);border-radius:9px}.at progress{flex:1;min-width:0}
 .choice{display:flex!important;align-items:center;gap:14px}.choice>b{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:var(--bg)}.choice.v>b{background:var(--ok);color:var(--bg)}
 .say{display:flex!important;gap:14px;align-items:center}.say img{width:58px;height:58px;border-radius:15px;flex:none}.say b{display:block}
+.score{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:baseline}.score>*{margin:0}h2{margin-top:1.2em}.score h3{font-size:1.05rem;overflow-wrap:anywhere}.score meter,.score small{grid-column:1/-1;width:100%}
+details{margin-top:10px}summary{padding:8px 0;font-weight:600}details ul,ol{padding-left:1.3em;margin:0}details li,ol li{margin:8px 0}

@@ -29,7 +29,7 @@ Pour chaque cours, avec l'iPhone sur le même Wi-Fi que le PC :
 
 1. Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le QR code avec l'appareil photo.
 2. Touche « Copier le cours », ouvre Potasse depuis son icône, puis « Ajouter un cours » et « Coller le cours ».
-3. Après les révisions, touche « Copier mon bilan » dans Potasse, scanne de nouveau le QR code et colle le bilan sur la page. Le PC corrige les exercices écrits et propose de nouvelles questions sur les points faibles.
+3. Après les révisions, « Mon bilan » montre tes résultats sur l'iPhone. Pour les envoyer au PC, touche « Copier pour le PC », scanne de nouveau le QR code et colle le bilan sur la page. Sur le PC, « Exercices » corrige les réponses écrites et « Mon bilan » crée un examen sur les points faibles.
 
 Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne vont jamais sur Internet.
 
