@@ -5,21 +5,41 @@ const main = $("main");
 // ponytail: localStorage, limité à environ 5 Mo (plusieurs dizaines de cours) ; passer à IndexedDB si ça déborde.
 const load = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) ?? empty; } catch { return empty; } };
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
-const courses = () => load("cours", []); // [{ id, name, folder }]
+const courses = () => load("cours", []); // [{ id, name, folder, folderId, folderDate: date du nom du dossier, renamed: nom changé ici }]
 const answers = (id) => load("reponses-" + id, []);
 const record = (id, answer) => save("reponses-" + id, [...answers(id), answer]);
 const load1 = (id) => ({ ...load("deck-" + id), answers: answers(id) });
+
+// Les quiz d'un dossier suivent son nom.
+const moveSets = (from, to) => save("sujets", load("sujets", []).map((s) => (s.scope === "dossier " + from ? { ...s, scope: "dossier " + to } : s)));
+
+function renameFolder(from, to) {
+  if (from === to) return;
+  if (courses().some((c) => c.folder && c.folder !== from && c.folder.toLowerCase() === to.toLowerCase())) throw new Error("Un dossier porte déjà ce nom.");
+  save("cours", courses().map((c) => (c.folder === from ? { ...c, folder: to, folderDate: new Date().toISOString(), renamed: true } : c)));
+  moveSets(from, to);
+}
 
 function addCourse(text) {
   let data;
   try { data = JSON.parse(text); } catch { /* traité juste après */ }
   if (data?.type !== "potasse-cours" || !Array.isArray(data.cours) || !data.cours.every((d) => /^[\da-f-]{36}$/.test(d?.id) && Array.isArray(d.parts))) throw new Error("Ce n'est pas un cours Potasse. Recopie-le depuis la page du PC.");
+  const kept = {}; // nom sur le PC → nom gardé sur le téléphone, parce qu'il est plus récent
   for (const deck of data.cours) {
     try { save("deck-" + deck.id, deck); } catch { throw new Error("Mémoire pleine : supprime un ancien cours."); }
-    save("cours", [{ id: deck.id, name: deck.name, folder: deck.folder }, ...courses().filter((c) => c.id !== deck.id)]);
+    const { id, name, folderId } = deck, mine = courses().find((c) => c.id === id);
+    // Les cours du même dossier, même s'il porte un autre nom ici. Sans identifiant : reçus par une ancienne version.
+    const same = (c) => folderId ? c.folderId === folderId || (!c.folderId && !!mine?.folder && !mine.folderId && c.folder === mine.folder) : folderId === undefined && c.id === id;
+    const local = courses().find((c) => c.folder && same(c));
+    let spot = { folder: deck.folder, folderId, folderDate: deck.folderDate ?? "" };
+    if (deck.folder && local && (local.folderDate ?? "") > spot.folderDate) {
+      spot = { folder: local.folder, folderId, folderDate: local.folderDate, renamed: true };
+      kept["dossier " + deck.folder] = "dossier " + local.folder;
+    } else if (folderId && local) moveSets(local.folder, deck.folder);
+    save("cours", [{ id, name, ...spot }, ...courses().filter((c) => c.id !== id).map((c) => (folderId && same(c) ? { ...c, ...spot } : c))]);
   }
   const sent = new Set((data.sujets ?? []).map((s) => s.id));
-  save("sujets", [...(data.sujets ?? []), ...load("sujets", []).filter((s) => !sent.has(s.id))]);
+  save("sujets", [...(data.sujets ?? []).map((s) => ({ ...s, scope: kept[s.scope] ?? s.scope })), ...load("sujets", []).filter((s) => !sent.has(s.id))]);
   navigator.storage?.persist?.();
 }
 
@@ -94,14 +114,14 @@ function bilan(folder) {
       return box;
     })];
   }));
-  if (!courses().some(({ id }) => answers(id).length)) return main.append(el("p", "Fais un quiz ou des cartes mémoire : tes résultats s'afficheront ici.", "soft"));
+  if (!courses().some(({ id, renamed }) => renamed || answers(id).length)) return main.append(el("p", "Fais un quiz ou des cartes mémoire : tes résultats s'afficheront ici.", "soft"));
   const steps = el("ol");
   steps.append(...["Touche « Copier pour le PC » ci-dessous.", "Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le code avec l'appareil photo.", "Sur la page qui s'ouvre, colle dans la case « Envoyer mon bilan »."].map((t) => el("li", t.replace(/« /g, "«\u00a0").replace(/ »/g, "\u00a0»"))));
-  main.append(el("h2", "Envoyer mon bilan au PC"), el("p", "Sur le PC, tu pourras faire corriger tes exercices écrits et créer un examen sur tes points faibles.", "soft"), steps, el("button", "Copier pour le PC", { className: "main", onclick: copyResults }));
+  main.append(el("h2", "Envoyer mon bilan au PC"), el("p", "Le PC reçoit tes réponses et les nouveaux noms de tes dossiers. Là-bas, tu pourras faire corriger tes exercices écrits et créer un examen sur tes points faibles.", "soft"), steps, el("button", "Copier pour le PC", { className: "main", onclick: copyResults }));
 }
 
 async function copyResults(e) {
-  const text = JSON.stringify({ type: "potasse-resultats", cours: courses().map(({ id }) => ({ id, reponses: answers(id) })) });
+  const text = JSON.stringify({ type: "potasse-resultats", cours: courses().map(({ id, folder, folderId, folderDate, renamed }) => ({ id, reponses: answers(id), ...(renamed && { folder, folderId, folderDate }) })) });
   try { await navigator.clipboard.writeText(text); e.target.textContent = "Copié ! Scanne maintenant le code du PC."; }
   catch { e.target.replaceWith(el("p", "Copie ce texte et colle-le sur la page du PC :"), el("textarea", text, { rows: 5, readOnly: true })); }
 }
@@ -110,7 +130,8 @@ const TABS = { fiche: "Cours", schemas: "Carte mentale", c: "Cartes mémoire", q
 function open(id, tab = "fiche") {
   const deck = load("deck-" + id);
   if (!deck) return home();
-  top(deck.name, deck.folder ? () => openFolder(deck.folder) : home, deck.folder || "Mes cours");
+  const { folder } = courses().find((c) => c.id === id);
+  top(deck.name, folder ? () => openFolder(folder) : home, folder || "Mes cours");
   $("tabs").hidden = false;
   $("tabs").replaceChildren(...Object.entries(TABS).map(([key, label]) => {
     const b = el("button", label, { onclick: () => open(id, key) });
@@ -152,12 +173,25 @@ function openFolder(folder, tab) {
   if (!tab) {
     top(folder, home, "Mes cours");
     const open = (key, note) => { const b = el("button", TABS[key], { onclick: () => openFolder(folder, key) }); b.append(el("small", note)); return b; };
-    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Retenir les définitions"), open("q", "Des questions à choix"), (() => { const b = el("button", "Mon bilan", { onclick: () => bilan(folder) }); b.append(el("small", "Tes réussites et ce qu'il faut revoir")); return b; })(), el("h2", "Lire un document"), ...list.map(courseButton));
+    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Écris le mot qui va avec la définition"), open("q", "Des questions à choix"), (() => { const b = el("button", "Mon bilan", { onclick: () => bilan(folder) }); b.append(el("small", "Tes réussites et ce qu'il faut revoir")); return b; })(), el("h2", "Lire un document"), ...list.map(courseButton), el("button", "Renommer le dossier", { className: "button", onclick: () => askName(folder) }));
   }
   top(TABS[tab], () => openFolder(folder), folder);
   if (tab === "q") return quizzes("dossier " + folder, ids.map(load1));
   revise(main, questions(ids.map(load1), "c").slice(0, 20), "c", record, () => openFolder(folder, "c"));
 }
+
+function askName(folder) {
+  $("new-name").value = folder;
+  $("rename-status").textContent = "";
+  $("save-name").onclick = (e) => {
+    e.preventDefault();
+    const name = $("new-name").value.replace(/\s+/g, " ").trim();
+    if (!name) return;
+    try { renameFolder(folder, name); $("rename").close(); openFolder(name); } catch (x) { $("rename-status").textContent = x.message; }
+  };
+  $("rename").showModal();
+}
+$("cancel-name").onclick = () => $("rename").close();
 
 function exercises(deck) {
   const last = lastByKey(answers(deck.id));

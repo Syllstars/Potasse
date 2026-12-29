@@ -21,6 +21,13 @@
   <p id="add-status" role="alert"></p>
   <button id="close">Fermer</button>
 </dialog>
+<dialog id="rename"><form method="dialog">
+  <h2>Renommer le dossier</h2>
+  <input id="new-name" maxlength="60" aria-label="Nouveau nom">
+  <p id="rename-status" role="alert"></p>
+  <button class="main" id="save-name">Renommer</button>
+  <button type="button" id="cancel-name">Annuler</button>
+</form></dialog>
 <script src="reviser.js"></script>
 <script type="module" src="app.js"></script>
 </html>

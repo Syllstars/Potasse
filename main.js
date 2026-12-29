@@ -62,7 +62,7 @@ let job; // fiche en préparation : { id, controller }
 const waiting = []; // fiches qui attendent leur tour
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
-const summary = ({ id, name, named, folder = "", date, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
+const summary = ({ id, name, named, folder = "", folderId, date, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
 const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
 
 const engine = () => (ai ??= loadAI(MODEL).catch((e) => { ai = null; throw e; }));
@@ -183,13 +183,13 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
 }
 
 async function add(files, folder) {
-  const errors = [];
+  const errors = [], spot = place(folder);
   let last;
   for (const f of files) {
     try {
       const { unit, pages } = await extract(f);
       last = randomUUID();
-      write({ id: last, name: path.parse(f).name, folder, date: new Date().toISOString(), unit, chunks: chunk(pages), parts: [], synthesis: null });
+      write({ id: last, name: path.parse(f).name, ...spot, date: new Date().toISOString(), unit, chunks: chunk(pages), parts: [], synthesis: null });
       generate(last);
     } catch (e) {
       errors.push(`${path.basename(f)} : ${e.message}`);
@@ -210,15 +210,41 @@ async function save(id, extension, content) {
   shell.showItemInFolder(filePath);
 }
 
+// Un dossier garde son identifiant quand il change de nom : c'est ce qui évite les doublons avec le téléphone.
+// folderDate est la date de son nom ; entre le PC et le téléphone, le nom le plus récent l'emporte.
+const sameName = (a = "", b = "") => a.toLowerCase() === b.toLowerCase();
+function place(name) {
+  const folder = label(name), known = folder && all().find((d) => sameName(d.folder, folder));
+  if (known) return { folder: known.folder, folderId: known.folderId, folderDate: known.folderDate };
+  return folder ? { folder, folderId: randomUUID(), folderDate: new Date().toISOString() } : { folder: "", folderId: undefined, folderDate: undefined };
+}
+
+// Les quiz, examens et annales du dossier suivent son nouveau nom, même ceux en cours de création.
+function renameFolder(from, name, folderDate = new Date().toISOString()) {
+  const to = label(name);
+  if (!from || !to || from === to) return;
+  if (!sameName(from, to) && all().some((d) => sameName(d.folder, to))) throw new Error(`Un dossier s'appelle déjà « ${to} » sur le PC.`);
+  // Le nom affiché des documents ne doit pas changer avec celui du dossier.
+  for (const deck of all()) if (deck.folder === from) write({ ...deck, name: title(deck), named: true, folder: to, folderDate });
+  for (const box of [sets, annales]) for (const item of box.all()) if (item.scope === `dossier ${from}`) box.write({ ...item, scope: `dossier ${to}` });
+  for (const task of creating) if (task.scope === `dossier ${from}`) task.scope = `dossier ${to}`;
+  send("change");
+}
+
 function importResults(text) {
   let added = 0;
-  for (const { id, reponses } of readResults(text)) {
+  const news = new Set();
+  for (const { id, reponses, folder, folderId, folderDate } of readResults(text)) {
     if (!fs.existsSync(file(id))) continue;
     const deck = read(id);
     const n = merge(deck, reponses);
     if (n) { write(deck); added += n; send("change", id); }
+    const owner = folderDate && all().find((d) => d.folderId && d.folderId === (folderId ?? deck.folderId));
+    if (!owner || owner.folder === folder || folderDate <= (owner.folderDate ?? "")) continue;
+    try { renameFolder(owner.folder, folder, folderDate); news.add(`Le dossier s'appelle maintenant « ${folder} ».`); } catch (e) { news.add(e.message); }
   }
-  return added ? `${added} réponses reçues. Regarde le bilan sur le PC.` : "Aucune nouvelle réponse.";
+  if (added) news.add(`${added} réponse${added > 1 ? "s reçues" : " reçue"}. Regarde le bilan sur le PC.`);
+  return [...news].join(" ") || "Aucune nouvelle réponse.";
 }
 
 async function pdf(deck) {
@@ -242,7 +268,7 @@ const api = {
   }),
   download: () => (downloading ??= download(MODEL, (p) => send("download", p)).finally(() => { downloading = null; })),
   pick: async () => (await dialog.showOpenDialog(win, { filters, properties: ["openFile", "multiSelections"] })).filePaths,
-  add: (files, folder) => add(files.map(String), label(folder)),
+  add: (files, folder) => add(files.map(String), folder),
   open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck), { only: "cours" }) : "", maps: deck.parts.length ? toHTML(view(deck), { only: "cartes" }) : "" }; },
   resume: (id) => { write({ ...read(id), paused: false }); generate(id); },
   stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
@@ -252,15 +278,8 @@ const api = {
     return response === 0;
   },
   rename: (id, name) => { if (label(name)) write({ ...read(id), name: label(name), named: true }); send("change", id); },
-  setFolder: (ids, folder) => { for (const id of ids) write({ ...read(id), folder: label(folder) }); send("change"); },
-  // Les quiz, examens et annales du dossier suivent son nouveau nom, même ceux en cours de création.
-  renameFolder: (from, to) => {
-    if (!from || !label(to)) return;
-    for (const deck of all()) if (deck.folder === from) write({ ...deck, folder: label(to) });
-    for (const box of [sets, annales]) for (const item of box.all()) if (item.scope === `dossier ${from}`) box.write({ ...item, scope: `dossier ${label(to)}` });
-    for (const task of creating) if (task.scope === `dossier ${from}`) task.scope = `dossier ${label(to)}`;
-    send("change");
-  },
+  setFolder: (ids, folder) => { const spot = place(folder); for (const id of ids) write({ ...read(id), ...spot }); send("change"); },
+  renameFolder: (from, to) => renameFolder(from, to),
   removeFolder: (name) => {
     if (all().some((d) => d.folder === name)) throw new Error("Ce dossier contient encore des documents.");
     for (const box of [sets, annales]) for (const item of box.all()) if (item.scope === `dossier ${name}`) box.remove(item.id);
@@ -351,6 +370,9 @@ async function check() {
 }
 
 app.whenReady().then(() => {
+  // Dossiers d'une ancienne version : leur donne un identifiant.
+  const ids = {};
+  for (const deck of all()) if (deck.folder && !deck.folderId) write({ ...deck, folderId: (ids[deck.folder] ??= randomUUID()) });
   win = new BrowserWindow({ width: 1200, height: 780, minWidth: 720, minHeight: 500, autoHideMenuBar: true, title: "Potasse", webPreferences: { spellcheck: false, preload: path.join(import.meta.dirname, "preload.cjs") } });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

@@ -3,6 +3,7 @@ import test from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
 import { clean, cleanQuiz, keepGood, cleanCorrection, parseLines } from "../lib/ai.js";
@@ -154,4 +155,32 @@ test("nettoie les noms de fichiers sans toucher aux noms choisis", () => {
   assert.equal(title({ name: "Membranes", folder: "Membranes" }), "Membranes");
   assert.equal(title({ name: "2026", folder: "Bio" }), "2026");
   assert.equal(title({ name, folder: "Membranes", named: true }), name);
+});
+
+test("garde le nouveau nom d'un dossier envoyé par le téléphone", () => {
+  const id = "00000000-0000-4000-8000-000000000001", d = "2026-12-29T10:00:00.000Z";
+  const read = (c) => readResults(JSON.stringify({ type: "potasse-resultats", cours: [{ id, reponses: [], ...c }] }))[0];
+  assert.deepEqual(read({ folder: " Bio ", folderId: id, folderDate: d }), { id, folder: "Bio", folderDate: d, folderId: id, reponses: [] });
+  for (const bad of [{ folder: "Bio" }, { folder: "", folderDate: d }, { folder: 3, folderDate: d }]) assert.deepEqual(read(bad), { id, reponses: [] });
+});
+
+test("vérifie les réponses écrites des cartes mémoire", () => {
+  const { toWrite, check } = vm.runInNewContext(fs.readFileSync(at("../docs/reviser.js"), "utf8") + ";({ toWrite, check })", { document: { currentScript: { src: "http://x/" } }, URL });
+  const card = (terme, definition) => toWrite({ question: `Que veut dire « ${terme} » ?`, reponse: definition });
+  const osmose = card("Osmose", "Passage de l'eau ; l'osmose suit le gradient.");
+  assert.equal(osmose.ask, "Passage de l'eau ; l'… suit le gradient.");
+  for (const ok of ["osmose", " L'OSMOSE ", "osmoses"]) assert.equal(check(ok, osmose.accept), true, ok);
+  for (const near of ["osmoze", "osmos", "omsose"]) assert.equal(check(near, osmose.accept), "faute", near);
+  for (const bad of ["", "diffusion", "osm", "?"]) assert.equal(check(bad, osmose.accept), false, bad);
+  // Deux notions proches ne sont pas des fautes de frappe l'une de l'autre.
+  for (const [a, b] of [["Endocytose", "exocytose"], ["Hypertonique", "hypotonique"], ["Mitose", "méiose"], ["Na+", "K+"], ["GLUT1", "GLUT4"]]) assert.equal(check(b, card(a, "x").accept), false, b);
+  assert.equal(check("adduction", card("Abduction", "x").accept, ["Adduction"]), false);
+  assert.equal(check("pompe sodium potassium", card("Na+/K+ ATPase (pompe sodium-potassium)", "x").accept), true);
+  assert.equal(check("recepteur nucleaire", card("Récepteurs nucléaires", "x").accept), true);
+  // Anciennes cartes, à question libre : réponse courte entière, sinon le mot qui manque.
+  assert.equal(toWrite({ question: "Combien ?", reponse: "3 Na+" }).answer, "3 Na+");
+  const free = toWrite({ question: "Quel est le rôle du cholestérol ?", reponse: "Le cholestérol règle la fluidité de la membrane." });
+  assert.deepEqual([free.answer, free.hint], ["fluidité", "Le cholestérol règle la _____ de la membrane."]);
+  const long = card("Transport actif secondaire par symport", "x");
+  assert.deepEqual([long.answer, long.hint], ["secondaire", "Transport actif _____ par symport"]);
 });

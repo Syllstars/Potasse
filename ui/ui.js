@@ -2,6 +2,7 @@ const $ = (s, root = document) => root.querySelector(s);
 // Où on est : un dossier ("" = documents à ranger), un de ses documents ou null, et l'écran affiché.
 // Écrans d'un dossier : home. D'un document : fiche, maps, train. Des deux : c, quiz, exercices, examen, bilan.
 let folder = localStorage.getItem("dossier"), doc = null, screen = "home";
+let folderId; // identifiant du dossier ouvert, stable quand son nom change
 let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pas les remplacer
 let decks = [], shown, started, turn = 0; // tous les documents, version affichée, départ du chrono, numéro du dernier affichage
 
@@ -19,6 +20,7 @@ const inside = (f) => decks.filter((d) => d.folder === f);
 const place = () => doc ? { scope: doc, ids: [doc] } : { scope: "dossier " + folder, ids: inside(folder).map((d) => d.id) };
 
 function go(to) {
+  if ("folder" in to) folderId = undefined;
   ({ folder = folder, doc = doc, screen = screen } = to);
   playing = false;
   fail();
@@ -50,11 +52,15 @@ const state = (d) => d.running ? `En préparation${minutes(d) ? `, encore ${minu
 async function refresh() {
   const { ready, downloading, decks: found } = await potasse.state();
   decks = found.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
+  saveEmpties(empties().filter((f) => !inside(f).length)); // sinon l'ancien nom reviendrait après un changement de nom
   const running = decks.find((d) => d.running);
   if (running?.id !== started?.id) started = running && { id: running.id, at: Date.now(), done: running.done };
   if (doc && !decks.some((d) => d.id === doc)) { doc = null; screen = "home"; playing = false; }
   if (doc) folder = decks.find((d) => d.id === doc).folder;
   folder ??= "";
+  // Le dossier ouvert a pu changer de nom depuis le téléphone.
+  if (folder && !inside(folder).length) folder = decks.find((d) => d.folderId && d.folderId === folderId)?.folder ?? folder;
+  folderId = inside(folder)[0]?.folderId;
   const names = folders(), loose = inside("");
   if (folder ? !names.includes(folder) : !loose.length) { folder = names[0] ?? ""; doc = null; screen = "home"; playing = false; }
   const here = names.length > 0 || loose.length > 0;
@@ -81,7 +87,9 @@ async function show() {
   $("header div").hidden = !reading && screen !== "home";
   $("#train").hidden = $("#tabs").hidden = $("#move").hidden = $("#pdf").hidden = $("#web").hidden = !reading;
   $("#wifi").hidden = !d && !inside(folder).length;
-  $("#menu").hidden = !d && !folder;
+  $("#renameFolder").hidden = !!d || !folder;
+  $("#menu").hidden = !d && (!folder || inside(folder).length > 0);
+  $("#rename").hidden = !d;
   $("#remove").hidden = !d && inside(folder).length > 0;
   $("#wifi").disabled = !(d ? [d] : inside(folder)).some((x) => x.done);
   $("#train").disabled = $("#pdf").disabled = $("#web").disabled = !d?.done;
@@ -146,7 +154,7 @@ async function actions() {
   };
   const open = (name, text) => row(name, TITLES[name], text, () => go({ screen: name }));
   const cols = el("div", "", "cols"), train = el("section"), test = el("section");
-  train.append(el("h3", "S'entraîner"), open("c", "Retenir les définitions"), open("quiz", note(quiz, "Des questions à choix")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
+  train.append(el("h3", "S'entraîner"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
   test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
   cols.append(train, test);
   return cols;
@@ -412,9 +420,12 @@ on("#wifi", async () => {
 $("#done").onclick = () => $("#transfer").close();
 $("#transfer").onclose = () => potasse.closeTransfer();
 on("#rename", async () => {
-  const name = await ask({ title: "Renommer", value: doc ? $("#name").textContent : folder, ok: "Renommer" });
+  const name = await ask({ title: "Renommer le document", value: $("#name").textContent, ok: "Renommer" });
+  if (name) await potasse.rename(doc, name);
+});
+on("#renameFolder", async () => {
+  const name = await ask({ title: "Renommer le dossier", value: folder, ok: "Renommer" });
   if (!name) return;
-  if (doc) return potasse.rename(doc, name);
   await potasse.renameFolder(folder, name);
   saveEmpties(empties().map((f) => (f === folder ? name : f)));
   await go({ folder: name });
