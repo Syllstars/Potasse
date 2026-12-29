@@ -196,6 +196,15 @@ async function check() {
     ctx.fillStyle = "#000"; ctx.font = "48px sans-serif"; ctx.fillText("Bonjour le cours", 40, 75);
     const { text } = await withOCR((w) => readImage(w, canvas.toBuffer("image/png")));
     if (title !== "Exopont" || !/bonjour/i.test(text)) throw new Error(`Titre « ${title} », texte lu « ${text} »`);
+    if (process.argv.includes("--avec-ia")) {
+      if (!fs.existsSync(MODEL)) await download(MODEL, () => {});
+      const start = Date.now();
+      const extract = "La mitose est la division d'une cellule en deux cellules identiques. Elle comprend quatre phases : la prophase, où les chromosomes se condensent, la métaphase, où ils s'alignent au centre, l'anaphase, où les chromatides se séparent, et la télophase, où deux noyaux se reforment. La méiose, elle, produit quatre cellules différentes à partir d'une seule.";
+      const part = await (await engine()).part(extract);
+      const correction = await (await engine()).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "La mitose donne quatre cellules différentes.");
+      console.log(JSON.stringify({ secondes: (Date.now() - start) / 1000, titre: part.titre, quiz: part.quiz.length, correction }, null, 1));
+      if (!part.points.length || correction.note !== 0) throw new Error("Réponse de l'IA inattendue.");
+    }
     console.log("VERIFICATION OK", llama.cpuMathCores, "coeurs");
     app.exit(0);
   } catch (e) { console.error(e); app.exit(1); }

@@ -148,5 +148,5 @@ for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => {
 };
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("drag"); });
-addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drag"); fail(); if (!$("#add").disabled) exopont.drop(e.dataTransfer.files).then(added).catch(fail); });
+addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drag"); fail(); if (!$("#add").disabled) exopont.drop([...e.dataTransfer.files]).then(added).catch(fail); });
 refresh().catch(fail);

@@ -17,8 +17,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
-      # Lance l'application fabriquée et vérifie que la fenêtre et le moteur d'IA se chargent.
-      - run: node test/smoke.js "dist/win-unpacked/Exopont.exe"
+      # Lance l'application fabriquée, télécharge l'IA, écrit une fiche et corrige une réponse, comme chez un utilisateur.
+      - run: node test/smoke.js "dist/win-unpacked/Exopont.exe" --avec-ia
+        timeout-minutes: 25
       - uses: actions/upload-artifact@v4
         with:
           name: Exopont-Installation
