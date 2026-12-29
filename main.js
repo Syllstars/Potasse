@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, powerSaveBlocker, shell } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,7 +8,7 @@ import { loadAI } from "./lib/ai.js";
 import { withOCR, readImage } from "./lib/ocr.js";
 import QRCode from "qrcode";
 import { readResults, merge, review, weak } from "./lib/bilan.js";
-import { openTransfer } from "./lib/transfer.js";
+import { openTransfer, isPublic } from "./lib/transfer.js";
 import { toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download, MODELS } from "./lib/model.js";
 import { pack, unpack, restore } from "./lib/backup.js";
@@ -27,6 +27,8 @@ const SETTINGS = path.join(DATA, "reglages.json"); // { model, own } : modèle c
 let settings = {};
 try { settings = JSON.parse(fs.readFileSync(SETTINGS, "utf8")); } catch {}
 const saveSettings = (change) => { settings = { ...settings, ...change }; fs.writeFileSync(SETTINGS + ".tmp", JSON.stringify(settings)); fs.renameSync(SETTINGS + ".tmp", SETTINGS); };
+nativeTheme.themeSource = settings.theme ?? "system"; // la fenêtre et les cours suivent
+app.setAppUserModelId("fr.exopont.app"); // sinon Windows n'affiche pas les notifications
 const models = () => [...MODELS, ...(settings.own ? [{ id: "perso", file: "modele-perso.gguf", name: settings.own, note: "Ajouté par toi.", ram: 0 }] : [])];
 const modelPath = ({ file }) => path.join(DATA, file);
 const installed = (model) => fs.existsSync(modelPath(model));
@@ -72,8 +74,18 @@ let job; // fiche en préparation : { id, controller }
 const waiting = []; // fiches qui attendent leur tour
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
-const summary = ({ id, name, named, folder = "", folderId, date, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
+const summary = ({ id, name, named, folder = "", folderId, date, neuf, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id), neuf: !!neuf });
 const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
+
+// Une nouveauté (cours prêt, quiz créé) garde la marque `neuf` jusqu'à ce qu'on l'ouvre. Si Potasse n'est pas devant, Windows prévient aussi.
+let note; // gardée, sinon le clic est perdu
+function announce(news) {
+  send("ready", news);
+  if (!win || win.isDestroyed() || win.isFocused() || !Notification.isSupported()) return;
+  note = new Notification({ title: "Potasse", body: news.text });
+  note.on("click", () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); send("ready", { ...news, open: true }); });
+  note.show();
+}
 
 const engine = () => (ai ??= loadAI(MODEL()).catch((e) => { ai = null; throw e; }));
 
@@ -118,6 +130,8 @@ async function next() {
       const synthesis = await (await engine()).synthesis(read(id).parts, { signal });
       write({ ...read(id), synthesis });
     }
+    write({ ...read(id), neuf: true });
+    announce({ text: `Le cours « ${title(read(id))} » est prêt.`, scope: id });
   } catch (e) {
     if (!signal.aborted) { console.error(e); error = e.message; }
   } finally {
@@ -207,7 +221,9 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
       if (!set.quiz.length && !set.exercices.length) throw failure ?? new Error("L'IA n'a trouvé aucune question. Réessaie.");
       const label = focus ? "Points faibles" : annale ? `Sujet d'après ${annales.read(annale).name}` : LABELS[kind];
       const last = Math.max(0, ...sets.all().filter((s) => s.scope === task.scope && s.label === label).map((s) => s.n));
-      sets.write({ ...set, scope: task.scope, label, n: last + 1, name: `${label} ${last + 1}` });
+      const name = `${label} ${last + 1}`;
+      sets.write({ ...set, scope: task.scope, label, n: last + 1, name, neuf: true });
+      announce({ text: `« ${name} » est prêt.`, scope: task.scope, kind });
       return set.id;
     } finally {
       powerSaveBlocker.stop(awake);
@@ -298,12 +314,23 @@ async function pdf(deck) {
   }
 }
 
+function closeTransfer() {
+  if (transfer?.awake !== undefined) powerSaveBlocker.stop(transfer.awake);
+  transfer?.close();
+  transfer = null;
+}
+
 const api = {
   state: () => ({
     ready: fs.existsSync(MODEL()),
     downloading: !!downloading,
     decks: all().map(summary),
+    news: sets.all().filter((s) => s.neuf).map(({ id, scope, kind }) => ({ id, scope, kind })),
   }),
+  seen: (id) => {
+    for (const box of [{ file, read, write }, sets]) if (fs.existsSync(box.file(id))) { const { neuf, ...item } = box.read(id); if (neuf) { box.write(item); send("change"); } }
+  },
+  theme: (theme) => { if (theme) { nativeTheme.themeSource = theme; saveSettings({ theme }); } return nativeTheme.themeSource; },
   download: (id = "standard") => {
     const model = MODELS.find((m) => m.id === id);
     if (!model) throw new Error("Modèle inconnu.");
@@ -393,14 +420,17 @@ const api = {
   },
   removeAnnale: (id) => annales.remove(id),
   openTransfer: async (ids) => {
-    transfer?.close();
+    closeTransfer();
     const decks = ids.map(read).filter((d) => d.parts.length);
     const scopes = new Set(decks.flatMap((d) => [d.id, d.folder && `dossier ${d.folder}`]));
     const name = decks.length === 1 ? title(decks[0]) : `${decks.length} cours`;
-    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => ["quiz", "vraifaux", "erreur"].includes(s.kind) && scopes.has(s.scope))) : "", onResults: importResults });
-    return { url: transfer.url, qr: await QRCode.toDataURL(transfer.url, { width: 280, margin: 2 }) };
+    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => ["quiz", "vraifaux", "erreur"].includes(s.kind) && scopes.has(s.scope))) : "", onResults: importResults, onPhone: () => send("phone") });
+    transfer.awake = powerSaveBlocker.start("prevent-display-sleep"); // un PC en veille ne répond plus au téléphone
+    return Promise.all(transfer.urls.map(async (url) => ({ url, qr: await QRCode.toDataURL(url, { width: 280, margin: 2 }) })));
   },
-  closeTransfer: () => { transfer?.close(); transfer = null; },
+  closeTransfer,
+  blocked: () => transfer ? isPublic(transfer.addresses[0].name) : false,
+  openNetwork: () => shell.openExternal("ms-settings:network"),
   exportPhone: (id) => save(id, "html", toHTML),
   exportPDF: (id) => save(id, "pdf", pdf),
 };
@@ -443,6 +473,7 @@ async function check() {
       await useModel("standard"); // libère l'IA, la recharge et l'essaie, comme un changement de modèle
       if (settings.model !== "standard" || restore(unpack(pack({ fiches: all(), sujets: sets.all(), annales: annales.all() })), { fiches: [], sujets: [], annales: [] }).fiches.length !== all().length) throw new Error("Changement de modèle ou sauvegarde en échec.");
     }
+    console.log("Réseau public :", await isPublic(Object.keys(os.networkInterfaces())[0]));
     console.log("VERIFICATION OK", llama.cpuMathCores, "coeurs");
     await llama.dispose();
     await quit();

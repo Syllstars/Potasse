@@ -1,5 +1,7 @@
 // Cartes mémoire et quiz, partagés par la fenêtre du PC (ui/ui.js) et le téléphone (app.js).
 const el = (tag, text = "", props = {}) => Object.assign(document.createElement(tag), { textContent: text }, typeof props === "string" ? { className: props } : props);
+// Une page de cours affichée dans un cadre : sans cette adresse de base, un clic sur une partie du sommaire charge l'application dans le cadre.
+const framed = (html) => html.replace("<meta charset", '<base href="about:srcdoc"><meta charset');
 const OWL = new URL("icon-180.png", document.currentScript.src).href;
 const lastByKey = (answers) => new Map([...answers].sort((a, b) => a.d.localeCompare(b.d)).map((a) => [`${a.t}${a.p}/${a.i}`, a]));
 

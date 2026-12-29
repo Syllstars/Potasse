@@ -4,6 +4,7 @@ const $ = (s, root = document) => root.querySelector(s);
 let folder = localStorage.getItem("dossier"), doc = null, screen = "home";
 let folderId; // identifiant du dossier ouvert, stable quand son nom change
 let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pas les remplacer
+let news = []; // quiz et examens jamais ouverts : { id, scope, kind }
 let decks = [], shown, started, turn = 0; // tous les documents, version affichée, départ du chrono, numéro du dernier affichage
 
 const fail = (e) => { $("#error").textContent = e?.message ?? e ?? ""; $("#error").hidden = !$("#error").textContent; };
@@ -42,6 +43,10 @@ function row(name, title, note, onclick) {
   return b;
 }
 
+// Pastille « Nouveau » sur le dossier, le document, le type d'exercice et l'exercice lui-même.
+const mark = (b, n) => { if (n) b.append(el("span", n === true ? "Nouveau" : `${n} nouveau${n > 1 ? "x" : ""}`, "new")); return b; };
+const newIn = (d) => news.filter((s) => s.scope === d.id).length + (d.neuf ? 1 : 0);
+
 const minutes = (d) => {
   const made = started?.id === d.id ? d.done - started.done : 0;
   return made ? Math.ceil(((Date.now() - started.at) / made) * (d.total - d.done) / 60000) : 0;
@@ -50,7 +55,8 @@ const state = (d) => d.running ? `En préparation${minutes(d) ? `, encore ${minu
   : d.waiting ? "En attente" : d.done < d.total ? "En pause" : "Prêt";
 
 async function refresh() {
-  const { ready, downloading, decks: found } = await potasse.state();
+  const { ready, downloading, decks: found, news: fresh } = await potasse.state();
+  news = fresh;
   decks = found.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
   saveEmpties(empties().filter((f) => !inside(f).length)); // sinon l'ancien nom reviendrait après un changement de nom
   const running = decks.find((d) => d.running);
@@ -72,6 +78,8 @@ async function refresh() {
   $("#folders").replaceChildren(...[...names, ...(loose.length ? [""] : [])].map((f) => {
     const list = inside(f), b = row("folder", f || "À ranger", list.some((d) => d.running) ? "En préparation" : many(list.length, "document"), () => go({ folder: f, doc: null, screen: "home" }));
     if (f === folder) b.setAttribute("aria-current", "true");
+    const n = list.reduce((sum, d) => sum + newIn(d), news.filter((s) => f && s.scope === "dossier " + f).length);
+    if (n) { mark(b, n); b.lastChild.title = b.lastChild.textContent; b.lastChild.textContent = n; } // la colonne est étroite
     return b;
   }));
   if (ready && here) await show();
@@ -98,6 +106,7 @@ async function show() {
   $("#maps").hidden = screen !== "maps";
   $("#body").hidden = reading;
   for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-pressed", b.dataset.view === screen);
+  $("#train").classList.toggle("dot", news.some((s) => s.scope === doc));
   if (reading) return read(d, at);
   if (playing) return;
   const nodes = screen === "home" ? await home() : screen === "train" ? [await actions()] : screen === "bilan" ? await bilan() : DIRECT[screen] ? null : await library(screen);
@@ -108,6 +117,7 @@ async function show() {
 }
 
 async function read(d, at) {
+  if (d.neuf) potasse.seen(d.id).catch(fail);
   $("#status progress").max = d.total;
   $("#status progress").value = d.done;
   $("#status span").textContent = d.waiting ? "En attente : ce cours commencera quand le précédent sera terminé."
@@ -124,8 +134,8 @@ async function read(d, at) {
   shown = version;
   frame.onload = () => frame.contentWindow.scrollTo(0, top);
   const wait = "<style>:root{color-scheme:light dark}</style><p style='font:16px system-ui;padding:20px'>La première partie arrive…";
-  $("#maps").srcdoc = maps || wait;
-  frame.srcdoc = html || wait;
+  $("#maps").srcdoc = framed(maps) || wait;
+  frame.srcdoc = framed(html) || wait;
 }
 
 async function home() {
@@ -134,7 +144,7 @@ async function home() {
   reading.append(el("h3", "Lire"), ...list.map((d) => {
     const b = row("doc", d.name, state(d), () => go({ doc: d.id, screen: "fiche" }));
     if (d.done < d.total) b.lastChild.append(el("progress", "", { max: d.total, value: d.done }));
-    return b;
+    return mark(b, newIn(d));
   }));
   if (!list.length) return [el("p", "Ce dossier est vide."), el("button", "Ajouter un document ici", { className: "main", onclick: run(addFiles) })];
   if (folder) { const cols = await actions(); cols.prepend(reading); return [cols]; }
@@ -152,7 +162,7 @@ async function actions() {
     const last = list.find((s) => s.scores.length)?.scores.at(-1);
     return list.length ? `${list.length} déjà créé${list.length > 1 ? "s" : ""}${last ? `, dernier résultat ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}` : none;
   };
-  const open = (name, text) => row(name, TITLES[name], text, () => go({ screen: name }));
+  const open = (name, text) => mark(row(name, TITLES[name], text, () => go({ screen: name })), news.filter((s) => s.scope === scope && s.kind === name).length);
   const cols = el("div", "", "cols"), train = el("section"), test = el("section");
   train.append(el("h3", "S'entraîner"), open("jour", doneToday(scope) ? "Faite aujourd'hui, bravo !" : "10 questions, d'abord ce que tu as raté"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix")), open("vraifaux", note(vraifaux, "Repère les phrases fausses")), open("erreur", note(erreur, "Corrige le mot faux d'une phrase")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
   test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
@@ -205,6 +215,7 @@ async function library(kind) {
   };
   const papers = (items) => start(items.map((e) => exercise(e.id, { ...e, part: e.p, index: e.i })));
   const openSet = (set) => async () => {
+    if (set.neuf) potasse.seen(set.id).catch(fail);
     const decks = await potasse.study(ids);
     if (kind === "examen") { start(); return exam($("#body"), set, decks); }
     if (kind === "exercices") return papers(pick(decks, "e", set.exercices));
@@ -217,6 +228,7 @@ async function library(kind) {
     const last = set.scores.at(-1), n = set.quiz.length + set.exercices.length;
     const draft = kind === "examen" && localStorage.getItem("examen " + set.id);
     nodes.push(line(set.name, `${new Date(set.date).toLocaleDateString("fr")} · ${many(n, "question")}${last ? ` · dernier résultat : ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}${draft && !JSON.parse(draft).done ? " · copie commencée" : ""}`, openSet(set), () => { localStorage.removeItem("examen " + set.id); return potasse.removeSet(set.id); }));
+    if (set.neuf) mark(nodes.at(-1).firstChild, true);
   }
   if (kind === "examen") {
     nodes.push(el("h3", "Annales"), el("p", "Importe un ancien sujet : l'IA en crée un nouveau avec les mêmes types de questions et le même barème, sur le contenu du cours.", "soft"));
@@ -421,11 +433,38 @@ on("#back", () => {
 on("#train", () => go({ screen: "train" }));
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = run(() => go({ screen: b.dataset.view }));
 on("#wifi", async () => {
-  const { url, qr } = await potasse.openTransfer(place().ids);
-  $("#qr").src = qr; $("#url").textContent = url; $("#transfer").showModal();
+  const codes = await potasse.openTransfer(place().ids);
+  const showCode = () => { $("#qr").src = codes[0].qr; $("#url").textContent = codes[0].url; };
+  showCode();
+  $("#phone").textContent = "En attente du téléphone…";
+  $("#help").hidden = $("#blocked").hidden = true;
+  $("#other").hidden = codes.length < 2;
+  $("#other").onclick = () => { codes.push(codes.shift()); showCode(); };
+  $("#transfer").showModal();
+  potasse.blocked().then((yes) => { if (yes && waitingPhone) { $("#blocked").hidden = false; $("#help").hidden = false; } }).catch(() => {});
+  clearTimeout(waitingPhone);
+  waitingPhone = setTimeout(() => { $("#phone").textContent = "Le téléphone n'est pas encore arrivé jusqu'au PC. Si sa page charge sans fin :"; $("#help").hidden = false; }, 20000);
 });
+let waitingPhone; // l'aide s'affiche si le téléphone n'arrive pas
+const phoneDone = () => { clearTimeout(waitingPhone); waitingPhone = 0; $("#help").hidden = true; };
+potasse.onPhone(() => { phoneDone(); $("#phone").textContent = "Téléphone connecté. Continue sur son écran."; });
+$("#network").onclick = () => potasse.openNetwork().catch(fail);
 $("#done").onclick = () => $("#transfer").close();
-$("#transfer").onclose = () => potasse.closeTransfer();
+$("#transfer").onclose = () => { phoneDone(); potasse.closeTransfer(); };
+
+// Message quand un cours ou un quiz est prêt, avec un bouton pour y aller. Rien si on le voit déjà.
+let toastTimer;
+const openNews = ({ scope, kind }) => { $("#toast").hidden = true; return go(scope.startsWith("dossier ") ? { folder: scope.slice(8), doc: null, screen: kind } : { doc: scope, screen: kind ?? "fiche" }); };
+potasse.onReady((item) => {
+  if (item.open) return run(() => openNews(item))();
+  if (!playing && place().scope === item.scope && screen === (item.kind ?? "fiche")) return;
+  $("#toast p").textContent = item.text;
+  $("#toast .main").onclick = run(() => openNews(item));
+  $("#toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 12000);
+});
+$("#toast button:last-child").onclick = () => { $("#toast").hidden = true; };
 on("#rename", async () => {
   const name = await ask({ title: "Renommer le document", value: $("#name").textContent, ok: "Renommer" });
   if (name) await potasse.rename(doc, name);
@@ -480,7 +519,8 @@ async function showModels() {
     return box;
   }));
 }
-on("#settings", async () => { $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
+on("#settings", async () => { $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
+$("#theme").onchange = (e) => potasse.theme(e.target.value).catch(fail);
 $("#closeOptions").onclick = () => $("#options").close();
 $("#backup").onclick = () => act("", potasse.backup);
 $("#restore").onclick = () => act("", potasse.restore);

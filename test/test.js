@@ -9,7 +9,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
 import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
-import { openTransfer } from "../lib/transfer.js";
+import { openTransfer, rank } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { toHTML, toPhone } from "../lib/export.js";
@@ -126,12 +126,23 @@ test("les résultats du téléphone font le bilan, sans compter double", () => {
 });
 
 test("l'échange exige l'adresse secrète", async () => {
-  const { url, close } = await openTransfer({ name: "A", payload: "{}", onResults: async (t) => `reçu ${t}` });
+  const { urls: [url], close } = await openTransfer({ name: "A", payload: "{}", onResults: async (t) => `reçu ${t}` });
   try {
     assert.equal(await (await fetch(url + "cours")).text(), "{}");
-    assert.equal((await fetch(new URL("/cours", url))).status, 404);
+    assert.equal((await fetch(new URL("/cours", url))).status, 410);
     assert.equal(await (await fetch(url + "resultats", { method: "POST", body: "x" })).text(), "reçu x");
   } finally { close(); }
+  // Une ancienne page du téléphone reçoit une explication au lieu de charger sans fin, et plus aucun cours.
+  const old = await fetch(url + "cours");
+  assert.equal(old.status, 410);
+  assert.match(await old.text(), /plus valable/);
+});
+
+test("donne au téléphone l'adresse du Wi-Fi, pas celle d'un VPN", () => {
+  const v4 = (address, internal = false) => [{ address, internal, family: "IPv4" }];
+  const list = rank({ "Loopback": v4("127.0.0.1", true), "NordLynx": v4("10.5.0.2"), "vEthernet (WSL)": v4("172.20.0.1"), "Bluetooth": v4("169.254.3.4"), "Wi-Fi": v4("192.168.1.20") }, "10.5.0.2");
+  assert.equal(list[0].address, "192.168.1.20");
+  assert.equal(list.length, 3);
 });
 
 test("lit la réponse en lignes de l'IA", () => {
@@ -231,4 +242,10 @@ test("sauvegarde et reprend tout sur un autre PC, sans rien écraser", () => {
   assert.deepEqual([some.kept, some.fiches.map((d) => [d.name, d.folder, d.folderId]), some.sujets.map((s) => s.scope), some.annales[0].scope], [1, [["D2", "Bio", "a"], ["D3", "maths", "z"]], ["dossier maths", id(2)], "dossier Bio"]);
   assert.throws(() => unpack(Buffer.from("autre chose")), /pas une sauvegarde/);
   assert.throws(() => unpack(pack({ fiches: [{ ...deck(1), id: "../../mechant" }], sujets: [], annales: [] })), /pas une sauvegarde/);
+});
+
+test("le PDF garde des couleurs claires en thème sombre", () => {
+  const deck = { name: "X", total: 1, parts: [{ titre: "T", resume: "R", points: [], definitions: [], cartes: [], quiz: [], exercices: [] }] };
+  assert.doesNotMatch(toHTML(deck, { print: true }), /scheme:dark|light dark/);
+  assert.match(toHTML(deck), /scheme:dark/);
 });

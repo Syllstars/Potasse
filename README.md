@@ -34,6 +34,12 @@ Pour chaque cours, avec l'iPhone sur le même Wi-Fi que le PC :
 
 Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne vont jamais sur Internet.
 
+### Le téléphone charge sans fin après le QR code
+
+- Si le lien s'ouvre dans Chrome, essaie-le dans Safari, ou autorise Chrome : Réglages de l'iPhone, « Confidentialité et sécurité », « Réseau local ».
+- Le PC et l'iPhone doivent être sur le même Wi-Fi, sans VPN, et la fenêtre du QR code doit rester ouverte.
+- Dans les réglages de Windows, « Réseau et Internet », clique sur ton Wi-Fi et choisis « Réseau privé ».
+
 ## Changer de PC ou d'IA
 
 Dans « Réglages », en bas à gauche :

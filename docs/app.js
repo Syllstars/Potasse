@@ -10,6 +10,10 @@ const answers = (id) => load("reponses-" + id, []);
 const record = (id, answer) => save("reponses-" + id, [...answers(id), answer]);
 const load1 = (id) => ({ ...load("deck-" + id), answers: answers(id) });
 
+// Quiz reçus et jamais ouverts : la pastille « Nouveau » les suit jusqu'au dossier.
+const fresh = (test) => { const ids = new Set(load("nouveaux", [])); return load("sujets", []).filter((s) => ids.has(s.id) && test(s)).length; };
+const mark = (b, n) => { if (n) b.append(el("span", n === true ? "Nouveau" : `${n} nouveau${n > 1 ? "x" : ""}`, "new")); return b; };
+
 // Les quiz d'un dossier suivent son nom.
 const moveSets = (from, to) => save("sujets", load("sujets", []).map((s) => (s.scope === "dossier " + from ? { ...s, scope: "dossier " + to } : s)));
 
@@ -38,7 +42,8 @@ function addCourse(text) {
     } else if (folderId && local) moveSets(local.folder, deck.folder);
     save("cours", [{ id, name, ...spot }, ...courses().filter((c) => c.id !== id).map((c) => (folderId && same(c) ? { ...c, ...spot } : c))]);
   }
-  const sent = new Set((data.sujets ?? []).map((s) => s.id));
+  const sent = new Set((data.sujets ?? []).map((s) => s.id)), had = new Set(load("sujets", []).map((s) => s.id));
+  save("nouveaux", [...load("nouveaux", []), ...[...sent].filter((id) => !had.has(id))]);
   save("sujets", [...(data.sujets ?? []).map((s) => ({ ...s, scope: kept[s.scope] ?? s.scope })), ...load("sujets", []).filter((s) => !sent.has(s.id))]);
   navigator.storage?.persist?.();
 }
@@ -67,7 +72,7 @@ const courseButton = ({ id, name }) => {
   const b = el("button", name, { onclick: () => open(id) });
   const { good, total } = score(id);
   b.append(el("small", total ? `${good} sur ${total} réussi${good > 1 ? "s" : ""}` : "Pas encore commencé"));
-  return b;
+  return mark(b, fresh((s) => s.scope === id));
 };
 
 function home() {
@@ -77,7 +82,8 @@ function home() {
   main.replaceChildren(...folders.map((folder) => {
     const n = list.filter((c) => c.folder === folder).length, b = el("button", folder, { onclick: () => openFolder(folder) });
     b.append(el("small", `${n} document${n > 1 ? "s" : ""}`));
-    return b;
+    const scopes = ["dossier " + folder, ...list.filter((c) => c.folder === folder).map((c) => c.id)];
+    return mark(b, fresh((s) => scopes.includes(s.scope)));
   }), ...list.filter((c) => !c.folder).map(courseButton));
   if (!list.length) main.append(el("p", "Aucun cours pour l'instant. Ajoute celui que tu as préparé sur le PC."));
   if (!list.length && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent))
@@ -167,16 +173,17 @@ const PRACTICE = {
 function training(scope, ids, up, name) {
   const decks = () => ids.map(load1);
   const get = { c: () => questions(decks(), "c").slice(0, ids.length > 1 ? 20 : undefined), jour: () => daily(decks()) };
-  return Object.entries(PRACTICE).map(([key, [title, note]]) => row(title, key === "jour" && doneToday(scope) ? "Faite aujourd'hui, bravo !" : note, () => {
+  return Object.entries(PRACTICE).map(([key, [title, note]]) => mark(row(title, key === "jour" && doneToday(scope) ? "Faite aujourd'hui, bravo !" : note, () => {
     top(title, up, name);
     if (!get[key]) return quizzes(scope, decks(), key);
     const start = () => revise(main, get[key](), record, start, () => key === "jour" && markToday(scope));
     start();
-  }));
+  }), fresh((s) => s.scope === scope && setType(s) === key)));
 }
+const setType = (s) => ({ vraifaux: "v", erreur: "x" }[s.kind] ?? "q");
 
 function page(html, title) {
-  const frame = el("iframe", "", { title, srcdoc: html });
+  const frame = el("iframe", "", { title, srcdoc: framed(html) });
   frame.setAttribute("sandbox", "");
   main.replaceChildren(frame);
 }
@@ -186,12 +193,12 @@ function quizzes(scope, decks, t) {
   const start = (get) => () => { const items = get(); revise(main, items, record, start(get)); };
   const fresh = () => decks.map(({ id }) => load1(id));
   const every = questions(decks, t);
-  const rows = load("sujets", []).filter((s) => s.scope === scope && ({ vraifaux: "v", erreur: "x" }[s.kind] ?? "q") === t).map((s) => ({ name: s.name, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) })).filter((s) => s.n);
+  const rows = load("sujets", []).filter((s) => s.scope === scope && setType(s) === t).map((s) => ({ id: s.id, name: s.name, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) })).filter((s) => s.n);
   if (every.length) rows.push({ name: t === "q" ? "Toutes les questions" : "Toutes les phrases", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
-  main.replaceChildren(...rows.map(({ name, n, get }) => {
-    const b = el("button", name, { onclick: start(get) });
+  main.replaceChildren(...rows.map(({ id, name, n, get }) => {
+    const b = el("button", name, { onclick: () => { save("nouveaux", load("nouveaux", []).filter((x) => x !== id)); start(get)(); } });
     b.append(el("small", `${n} ${t === "q" ? "question" : "phrase"}${n > 1 ? "s" : ""}`));
-    return b;
+    return mark(b, load("nouveaux", []).includes(id));
   }));
   if (!rows.length) main.append(el("p", `Rien ici pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.`, "box"));
 }
