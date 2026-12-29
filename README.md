@@ -36,9 +36,9 @@ Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne v
 
 ### Le téléphone charge sans fin après le QR code
 
+- Au bout de 20 secondes, Potasse propose le bouton « Autoriser le téléphone » : il ouvre le pare-feu de Windows à Potasse, seulement pour les appareils de ton réseau.
 - Si le lien s'ouvre dans Chrome, essaie-le dans Safari, ou autorise Chrome : Réglages de l'iPhone, « Confidentialité et sécurité », « Réseau local ».
 - Le PC et l'iPhone doivent être sur le même Wi-Fi, sans VPN, et la fenêtre du QR code doit rester ouverte.
-- Dans les réglages de Windows, « Réseau et Internet », clique sur ton Wi-Fi et choisis « Réseau privé ».
 
 ## Changer de PC ou d'IA
 

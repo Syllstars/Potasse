@@ -437,18 +437,22 @@ on("#wifi", async () => {
   const showCode = () => { $("#qr").src = codes[0].qr; $("#url").textContent = codes[0].url; };
   showCode();
   $("#phone").textContent = "En attente du téléphone…";
-  $("#help").hidden = $("#blocked").hidden = true;
+  $("#help").hidden = true;
   $("#other").hidden = codes.length < 2;
   $("#other").onclick = () => { codes.push(codes.shift()); showCode(); };
   $("#transfer").showModal();
-  potasse.blocked().then((yes) => { if (yes && waitingPhone) { $("#blocked").hidden = false; $("#help").hidden = false; } }).catch(() => {});
   clearTimeout(waitingPhone);
   waitingPhone = setTimeout(() => { $("#phone").textContent = "Le téléphone n'est pas encore arrivé jusqu'au PC. Si sa page charge sans fin :"; $("#help").hidden = false; }, 20000);
 });
 let waitingPhone; // l'aide s'affiche si le téléphone n'arrive pas
 const phoneDone = () => { clearTimeout(waitingPhone); waitingPhone = 0; $("#help").hidden = true; };
 potasse.onPhone(() => { phoneDone(); $("#phone").textContent = "Téléphone connecté. Continue sur son écran."; });
-$("#network").onclick = () => potasse.openNetwork().catch(fail);
+$("#allow").onclick = async () => {
+  $("#allow").disabled = true;
+  $("#phone").textContent = "Réponds à la question de Windows…";
+  try { await potasse.allowPhone(); $("#phone").textContent = "C'est autorisé. Recharge la page du téléphone, ou scanne le code de nouveau."; } catch (e) { $("#phone").textContent = e.message; }
+  $("#allow").disabled = false;
+};
 $("#done").onclick = () => $("#transfer").close();
 $("#transfer").onclose = () => { phoneDone(); potasse.closeTransfer(); };
 

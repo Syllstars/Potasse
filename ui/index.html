@@ -90,9 +90,11 @@
   <p class="soft" id="url"></p>
   <p id="phone" role="status"></p>
   <div id="help" class="box" hidden>
-    <p id="blocked" hidden><b>Windows croit que ce Wi-Fi est public, et peut donc bloquer le téléphone.</b> Clique sur ton Wi-Fi dans les réglages de Windows, puis choisis « Réseau privé ».</p>
-    <ul><li>Si le lien s'ouvre dans Chrome, essaie-le dans Safari, ou autorise Chrome sur l'iPhone : Réglages, Confidentialité et sécurité, Réseau local.</li><li>Vérifie que l'iPhone et le PC sont sur le même Wi-Fi, pas en 4G ni sur un Wi-Fi invité.</li><li>Coupe le VPN s'il y en a un.</li><li>Si Windows demande une autorisation pour Potasse, accepte.</li></ul>
-    <div class="two"><button id="network">Réglages Wi-Fi de Windows</button><button id="other">Essayer un autre code</button></div>
+    <p>Le plus souvent, c'est le pare-feu de Windows qui bloque le téléphone. Potasse peut l'autoriser, seulement pour les appareils de ton réseau. Windows te demandera de confirmer.</p>
+    <button id="allow" class="main">Autoriser le téléphone</button>
+    <p class="soft">Si ça ne suffit pas :</p>
+    <ul><li>Si le lien s'ouvre dans Chrome, essaie-le dans Safari, ou autorise Chrome sur l'iPhone : Réglages, Confidentialité et sécurité, Réseau local.</li><li>Vérifie que l'iPhone et le PC sont sur le même Wi-Fi, pas en 4G ni sur un Wi-Fi invité.</li><li>Coupe le VPN s'il y en a un.</li></ul>
+    <button id="other">Essayer un autre code</button>
   </div>
   <p class="soft">Garde cette fenêtre ouverte pendant l'échange : il s'arrête quand tu la fermes.</p>
   <button id="done" class="main">Terminer</button>

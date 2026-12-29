@@ -9,7 +9,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
 import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, readVerdicts, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
-import { openTransfer, rank } from "../lib/transfer.js";
+import { openTransfer, rank, firewallScript, powershell } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { toHTML, toPhone } from "../lib/export.js";
@@ -253,4 +253,14 @@ test("le PDF garde des couleurs claires en thème sombre", () => {
 test("lit la relecture des phrases à corriger", () => {
   assert.deepEqual(readVerdicts("1. FAUSSE\n**2** : MÊME\n3 fausse", 3).verdicts, ["FAUSSE", "MEME", "FAUSSE"]);
   assert.throws(() => readVerdicts("1. FAUSSE", 2), /phrase 2/);
+});
+
+// Modifie le pare-feu : seulement sur la machine de fabrication, avec un programme inventé.
+test("autorise le téléphone dans le pare-feu de Windows, même après un refus", { skip: process.platform !== "win32" || !process.env.CI }, async () => {
+  const exe = "C:\\Potasse d'essai\\Potasse.exe", rules = `Get-NetFirewallApplicationFilter | Where-Object { $_.Program -eq '${exe.replace("'", "''")}' } | Get-NetFirewallRule`;
+  await powershell(`New-NetFirewallRule -DisplayName 'essai' -Direction Inbound -Action Block -Program '${exe.replace("'", "''").toLowerCase()}' | Out-Null`);
+  try {
+    await powershell(firewallScript(exe, "Potasse essai"));
+    assert.equal((await powershell(`${rules} | ForEach-Object { "$($_.DisplayName) $($_.Action) $($_.Enabled)" }`)).trim(), "Potasse essai Allow True");
+  } finally { await powershell(`${rules} | Remove-NetFirewallRule`); }
 });

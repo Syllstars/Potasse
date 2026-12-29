@@ -56,3 +56,4 @@ body.drag main{outline:3px dashed var(--mark);outline-offset:-10px}
 #toast{position:fixed;right:20px;bottom:20px;z-index:5;display:flex;align-items:center;gap:10px;max-width:460px;padding:12px 14px;background:var(--card);border:1px solid var(--mark);border-radius:14px;box-shadow:0 6px 24px #0003}#toast p{margin:0;flex:1}
 #phone{font-weight:600}#help{text-align:left}#help ul{margin:0 0 12px;padding-left:1.2em}
 #transfer:has(#help:not([hidden])) #qr{width:190px;height:190px}
+#help>button{width:100%;margin:4px 0 12px}

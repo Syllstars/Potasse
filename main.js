@@ -8,7 +8,7 @@ import { loadAI } from "./lib/ai.js";
 import { withOCR, readImage } from "./lib/ocr.js";
 import QRCode from "qrcode";
 import { readResults, merge, review, weak } from "./lib/bilan.js";
-import { openTransfer, isPublic } from "./lib/transfer.js";
+import { openTransfer, allowPhone } from "./lib/transfer.js";
 import { toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download, MODELS } from "./lib/model.js";
 import { pack, unpack, restore } from "./lib/backup.js";
@@ -429,8 +429,7 @@ const api = {
     return Promise.all(transfer.urls.map(async (url) => ({ url, qr: await QRCode.toDataURL(url, { width: 280, margin: 2 }) })));
   },
   closeTransfer,
-  blocked: () => transfer ? isPublic(transfer.addresses[0].name) : false,
-  openNetwork: () => shell.openExternal("ms-settings:network"),
+  allowPhone: () => allowPhone(process.execPath),
   exportPhone: (id) => save(id, "html", toHTML),
   exportPDF: (id) => save(id, "pdf", pdf),
 };
@@ -473,7 +472,6 @@ async function check() {
       await useModel("standard"); // libère l'IA, la recharge et l'essaie, comme un changement de modèle
       if (settings.model !== "standard" || restore(unpack(pack({ fiches: all(), sujets: sets.all(), annales: annales.all() })), { fiches: [], sujets: [], annales: [] }).fiches.length !== all().length) throw new Error("Changement de modèle ou sauvegarde en échec.");
     }
-    console.log("Réseau public :", await isPublic(Object.keys(os.networkInterfaces())[0]));
     console.log("VERIFICATION OK", llama.cpuMathCores, "coeurs");
     await llama.dispose();
     await quit();

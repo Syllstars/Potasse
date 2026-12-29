@@ -12,6 +12,8 @@ const load1 = (id) => ({ ...load("deck-" + id), answers: answers(id) });
 
 // Quiz reçus et jamais ouverts : la pastille « Nouveau » les suit jusqu'au dossier.
 const fresh = (test) => { const ids = new Set(load("nouveaux", [])); return load("sujets", []).filter((s) => ids.has(s.id) && test(s)).length; };
+const isNew = (id) => load("nouveaux", []).includes(id);
+const opened = (id) => save("nouveaux", load("nouveaux", []).filter((x) => x !== id));
 const mark = (b, n) => { if (n) b.append(el("span", n === true ? "Nouveau" : `${n} nouveau${n > 1 ? "x" : ""}`, "new")); return b; };
 
 // Les quiz d'un dossier suivent son nom.
@@ -24,13 +26,40 @@ function renameFolder(from, to) {
   moveSets(from, to);
 }
 
-function addCourse(text) {
+function readCourse(text) {
   let data;
   try { data = JSON.parse(text); } catch { /* traité juste après */ }
   if (data?.type !== "potasse-cours" || !Array.isArray(data.cours) || !data.cours.every((d) => /^[\da-f-]{36}$/.test(d?.id) && Array.isArray(d.parts))) throw new Error("Ce n'est pas un cours Potasse. Recopie-le depuis la page du PC.");
+  return data;
+}
+
+// Les cours et les entraînements d'un envoi, comptés. Le PC ne fait qu'en ajouter : un envoi plus petit est plus ancien.
+const size = ({ parts }) => parts.reduce((n, p) => n + 1 + p.cartes.length + p.quiz.length + p.exercices.length, 0);
+// Ce qu'un envoi apporte de plus à un dossier ou un cours déjà sur le téléphone. null si tout est nouveau.
+function whatsNew(data) {
+  const here = new Set(courses().map((c) => c.id)), had = new Set(load("sujets", []).map((s) => s.id));
+  const known = data.cours.filter((d) => here.has(d.id));
+  if (!known.length) return null;
+  const names = [...new Set(known.map((d) => courses().find((c) => c.id === d.id)).map((c) => c.folder || c.name))];
+  const grown = known.filter((d) => size(d) > size(load("deck-" + d.id))), kinds = { quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur" };
+  const sets = (data.sujets ?? []).filter((s) => !had.has(s.id));
+  const written = known.reduce((n, d) => n + d.parts.reduce((m, p, i) => m + Math.max(0, p.exercices.length - (load("deck-" + d.id).parts[i]?.exercices.length ?? 0)), 0), 0);
+  const lines = [
+    ...data.cours.filter((d) => !here.has(d.id)).map((d) => `Cours : ${d.name}`),
+    ...sets.map((s) => (s.name.startsWith(kinds[s.kind]) ? s.name : `${kinds[s.kind] ?? "Quiz"} : ${s.name}`)),
+    ...(written ? [`${written} exercice${written > 1 ? "s" : ""}`] : []),
+  ];
+  if (!lines.length && grown.length) lines.push(...grown.map((d) => `Cours complété : ${d.name}`));
+  return { names, lines, kept: known.reduce((n, d) => n + lastByKey(answers(d.id)).size, 0) };
+}
+
+function addCourse(data) {
+  const had = new Set([...load("sujets", []), ...courses()].map((x) => x.id)), folders = new Set(courses().map((c) => c.folder));
+  const added = [...data.cours.filter((d) => d.folder && folders.has(d.folder)), ...(data.sujets ?? [])].map((x) => x.id).filter((id) => !had.has(id));
   const kept = {}; // nom sur le PC → nom gardé sur le téléphone, parce qu'il est plus récent
   for (const deck of data.cours) {
-    try { save("deck-" + deck.id, deck); } catch { throw new Error("Mémoire pleine : supprime un ancien cours."); }
+    const old = load("deck-" + deck.id);
+    try { if (!old || size(deck) >= size(old)) save("deck-" + deck.id, deck); } catch { throw new Error("Mémoire pleine : supprime un ancien cours."); }
     const { id, name, folderId } = deck, mine = courses().find((c) => c.id === id);
     // Les cours du même dossier, même s'il porte un autre nom ici. Sans identifiant : reçus par une ancienne version.
     const same = (c) => folderId ? c.folderId === folderId || (!c.folderId && !!mine?.folder && !mine.folderId && c.folder === mine.folder) : folderId === undefined && c.id === id;
@@ -42,8 +71,8 @@ function addCourse(text) {
     } else if (folderId && local) moveSets(local.folder, deck.folder);
     save("cours", [{ id, name, ...spot }, ...courses().filter((c) => c.id !== id).map((c) => (folderId && same(c) ? { ...c, ...spot } : c))]);
   }
-  const sent = new Set((data.sujets ?? []).map((s) => s.id)), had = new Set(load("sujets", []).map((s) => s.id));
-  save("nouveaux", [...load("nouveaux", []), ...[...sent].filter((id) => !had.has(id))]);
+  const sent = new Set((data.sujets ?? []).map((s) => s.id));
+  save("nouveaux", [...load("nouveaux", []), ...added]);
   save("sujets", [...(data.sujets ?? []).map((s) => ({ ...s, scope: kept[s.scope] ?? s.scope })), ...load("sujets", []).filter((s) => !sent.has(s.id))]);
   navigator.storage?.persist?.();
 }
@@ -72,7 +101,7 @@ const courseButton = ({ id, name }) => {
   const b = el("button", name, { onclick: () => open(id) });
   const { good, total } = score(id);
   b.append(el("small", total ? `${good} sur ${total} réussi${good > 1 ? "s" : ""}` : "Pas encore commencé"));
-  return mark(b, fresh((s) => s.scope === id));
+  return mark(b, fresh((s) => s.scope === id) + isNew(id));
 };
 
 function home() {
@@ -83,14 +112,14 @@ function home() {
     const n = list.filter((c) => c.folder === folder).length, b = el("button", folder, { onclick: () => openFolder(folder) });
     b.append(el("small", `${n} document${n > 1 ? "s" : ""}`));
     const scopes = ["dossier " + folder, ...list.filter((c) => c.folder === folder).map((c) => c.id)];
-    return mark(b, fresh((s) => scopes.includes(s.scope)));
+    return mark(b, fresh((s) => scopes.includes(s.scope)) + scopes.filter(isNew).length);
   }), ...list.filter((c) => !c.folder).map(courseButton));
   if (!list.length) main.append(el("p", "Aucun cours pour l'instant. Ajoute celui que tu as préparé sur le PC."));
   if (!list.length && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent))
     main.append(el("p", "D'abord, installe Potasse : touche Partager, puis « Sur l'écran d'accueil », et ouvre-le depuis son icône.", { className: "box" }));
   if (list.length) main.append(el("button", "Mon bilan", { className: "button", onclick: () => bilan() }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
-  if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { addCourse(await (await fetch("exemple.json")).text()); home(); } }));
+  if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
 }
 
 // Le bilan de tous les cours, ou d'un seul dossier.
@@ -139,6 +168,7 @@ const TABS = { fiche: "Cours", schemas: "Carte mentale", train: "S'entraîner" }
 function open(id, tab = "fiche") {
   const deck = load("deck-" + id);
   if (!deck) return home();
+  opened(id);
   const { folder } = courses().find((c) => c.id === id);
   top(deck.name, folder ? () => openFolder(folder) : home, folder || "Mes cours");
   $("tabs").hidden = false;
@@ -196,9 +226,9 @@ function quizzes(scope, decks, t) {
   const rows = load("sujets", []).filter((s) => s.scope === scope && setType(s) === t).map((s) => ({ id: s.id, name: s.name, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) })).filter((s) => s.n);
   if (every.length) rows.push({ name: t === "q" ? "Toutes les questions" : "Toutes les phrases", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
   main.replaceChildren(...rows.map(({ id, name, n, get }) => {
-    const b = el("button", name, { onclick: () => { save("nouveaux", load("nouveaux", []).filter((x) => x !== id)); start(get)(); } });
+    const b = el("button", name, { onclick: () => { opened(id); start(get)(); } });
     b.append(el("small", `${n} ${t === "q" ? "question" : "phrase"}${n > 1 ? "s" : ""}`));
-    return mark(b, load("nouveaux", []).includes(id));
+    return mark(b, isNew(id));
   }));
   if (!rows.length) main.append(el("p", `Rien ici pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.`, "box"));
 }
@@ -244,8 +274,26 @@ function exercises(deck) {
   }));
 }
 
+// Déjà sur le téléphone : dit ce qui est nouveau avant de l'ajouter.
+function ask(data, { names, lines, kept }) {
+  const list = el("ul");
+  list.append(...lines.map((t) => el("li", t)));
+  $("already-what").replaceChildren(el("p", `« ${names.join(" », « ")} » ${names.length > 1 ? "sont" : "est"} déjà sur ton téléphone.`), el("p", lines.length ? "Nouveau dans cet envoi :" : "Il n'y a rien de nouveau dans cet envoi."), ...(lines.length ? [list] : []),
+    el("p", kept ? `Tes ${kept} réponses sont gardées, même si tu ne les as pas encore envoyées au PC.`.replace("Tes 1 réponses sont gardées, même si tu ne les as", "Ta réponse est gardée, même si tu ne l'as") : "Rien n'est effacé.", "soft"));
+  $("already-add").textContent = lines.length ? "Ajouter les nouveautés" : "D'accord";
+  $("already-status").textContent = "";
+  $("already-add").onclick = () => { try { addCourse(data); $("already").close(); home(); } catch (e) { $("already-status").textContent = e.message; } };
+  $("add").close();
+  $("already").showModal();
+}
+$("already-cancel").onclick = () => $("already").close();
+
 const receive = async (get) => {
-  try { addCourse(await get()); $("add").close(); home(); } catch (e) { $("add-status").textContent = e.name === "NotAllowedError" ? "Autorise le collage, puis réessaie." : e.message; }
+  try {
+    const data = readCourse(await get()), news = whatsNew(data);
+    if (!news) { addCourse(data); $("add").close(); return home(); }
+    ask(data, news);
+  } catch (e) { $("add-status").textContent = e.name === "NotAllowedError" ? "Autorise le collage, puis réessaie." : e.message; }
 };
 $("paste").onclick = () => receive(() => navigator.clipboard.readText());
 $("file").onchange = (e) => { const [f] = e.target.files; if (f) receive(() => f.text()).then(() => (e.target.value = "")); };
