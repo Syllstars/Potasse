@@ -6,7 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
-import { clean, cleanQuiz, keepGood, trueOrFalse, cleanCorrection, parseLines } from "../lib/ai.js";
+import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
 import { openTransfer } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
@@ -193,4 +193,26 @@ test("fabrique des vrai ou faux équilibrés et montre la phrase juste au bilan"
   assert.deepEqual(trueOrFalse(pairs, "", [pairs[0].fausse]).map((q) => q.explication), pairs.slice(1).map((p) => p.juste));
   const deck = { parts: [{ titre: "A", cartes: [], exercices: [], quiz: [{ question: "Faux.", choix: ["Vrai", "Faux"], bonne: 1, explication: "Juste." }] }], resultats: [{ t: "q", p: 0, i: 0, ok: false, d: "2026-01-01" }] };
   assert.deepEqual(review(deck)[0].missed, ["Juste."]);
+});
+
+test("fabrique une seule erreur par phrase, sans la trahir", () => {
+  const phrase = "L'eau entre dans la cellule par osmose.";
+  const made = (mot, remplacement, p = phrase) => findMistake([{ phrase: p, mot, remplacement }], "Un cours.")[0];
+  const item = made("osmose", "mitose");
+  assert.deepEqual([item.question, item.choix, item.debut], ["L'eau entre dans la cellule par mitose.", ["mitose", "osmose"], 32]);
+  assert.equal(item.question.slice(item.debut, item.debut + 6), "mitose");
+  // Mot absent, au milieu d'un autre, répété, identique, ou élision qui montre l'erreur.
+  for (const [mot, mieux, p] of [["sel", "sucre"], ["cell", "vell"], ["osmose", "Osmose"], ["eau", "sel"], ["cellule", "a b c d"], ["eau", "ion", "Une eau pure et une eau salée."], ["sel", "ion", "Il faut de le sel ici, le sel"]]) assert.equal(made(mot, mieux, p), undefined, mot);
+});
+
+test("choisit la révision du jour", () => {
+  const { daily } = vm.runInNewContext(fs.readFileSync(at("../docs/reviser.js"), "utf8") + ";({ daily })", { document: { currentScript: { src: "http://x/" } }, URL });
+  const now = Date.parse("2026-12-29T12:00:00Z"), ago = (n) => new Date(now - n * 864e5).toISOString();
+  const quiz = Array.from({ length: 16 }, (_, i) => ({ question: `Q${i}`, choix: ["a", "b", "c", "d"], bonne: 0 }));
+  const say = (i, ok, n) => ({ t: "q", p: 0, i, ok, d: ago(n) });
+  // 0 à 3 ratées ; 4 réussie il y a 2 jours (à revoir) ; 5 à 9 réussies aujourd'hui ; 10 réussie deux fois de suite, revue il y a 2 jours (pas encore) ; le reste est nouveau.
+  const answers = [0, 1, 2, 3].map((i) => say(i, false, 1)).concat(say(4, true, 2), [5, 6, 7, 8, 9].map((i) => say(i, true, 0)), say(10, true, 6), say(10, true, 2));
+  const names = (n) => Array.from(daily([{ id: "x", name: "X", answers, parts: [{ titre: "A", cartes: [], exercices: [], quiz: quiz.slice(0, n) }] }], now), (q) => q.question).sort();
+  assert.deepEqual(names(16), ["Q0", "Q1", "Q2", "Q3", "Q4", "Q11", "Q12", "Q13", "Q14", "Q15"].sort());
+  assert.equal(names(5).length, 5);
 });

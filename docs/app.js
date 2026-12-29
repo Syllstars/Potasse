@@ -107,7 +107,7 @@ function bilan(folder) {
       if (c.written) box.append(el("small", `${c.written} exercice${c.written > 1 ? "s" : ""} à faire corriger par le PC`));
       if (c.missed.length) {
         const more = el("details"), ul = el("ul");
-        ul.append(...c.missed.map((q) => { if (isTrueFalse(q)) return el("li", q.explication);
+        ul.append(...c.missed.map((q) => { if (q.choix && typeOf(q) !== "q") return el("li", q.explication);
           const li = el("li", q.question);
           li.append(el("small", q.reponse ?? q.choix[q.bonne]));
           return li; }));
@@ -129,7 +129,7 @@ async function copyResults(e) {
   catch { e.target.replaceWith(el("p", "Copie ce texte et colle-le sur la page du PC :"), el("textarea", text, { rows: 5, readOnly: true })); }
 }
 
-const TABS = { fiche: "Cours", schemas: "Carte mentale", c: "Cartes mémoire", q: "Quiz", v: "Vrai ou faux", e: "Exercices" };
+const TABS = { fiche: "Cours", schemas: "Carte mentale", train: "S'entraîner" };
 function open(id, tab = "fiche") {
   const deck = load("deck-" + id);
   if (!deck) return home();
@@ -141,11 +141,38 @@ function open(id, tab = "fiche") {
     if (key === tab) b.setAttribute("aria-current", "page");
     return b;
   }));
-  main.className = tab === "fiche" || tab === "schemas" ? "frame" : "";
-  if (tab === "e") exercises(deck);
-  else if (tab === "c") revise(main, questions([load1(id)], "c"), "c", record, () => open(id, "c"));
-  else if (tab === "q" || tab === "v") quizzes(id, [load1(id)], tab);
-  else page(deck[tab], TABS[tab]);
+  if (tab !== "train") { main.className = "frame"; return page(deck[tab], TABS[tab]); }
+  const up = () => open(id, "train"), forget = el("button", "Supprimer ce cours du téléphone", { className: "button", onclick: () => {
+    if (!forget.dataset.sure) { forget.dataset.sure = 1; forget.textContent = "Toucher encore pour supprimer le cours et ses réponses"; return; }
+    localStorage.removeItem("deck-" + id);
+    localStorage.removeItem("reponses-" + id);
+    save("cours", courses().filter((c) => c.id !== id));
+    home();
+  } });
+  main.replaceChildren(...training(id, [id], up, deck.name),
+    row("Exercices", "Écris ici, le PC corrige", () => { top("Exercices", up, deck.name); exercises(deck); }), forget);
+}
+
+function row(title, note, onclick) {
+  const b = el("button", title, { onclick });
+  b.append(el("small", note));
+  return b;
+}
+
+// Ce qui se fait sur un cours (scope : son id) ou sur un dossier entier (scope : "dossier Nom").
+const PRACTICE = {
+  jour: ["Révision du jour", "10 questions, d'abord ce que tu as raté"], c: ["Cartes mémoire", "Écris le mot qui va avec la définition"], q: ["Quiz", "Des questions à choix"],
+  v: ["Vrai ou faux", "Repère les phrases fausses"], x: ["Trouver l'erreur", "Corrige le mot faux d'une phrase"],
+};
+function training(scope, ids, up, name) {
+  const decks = () => ids.map(load1);
+  const get = { c: () => questions(decks(), "c").slice(0, ids.length > 1 ? 20 : undefined), jour: () => daily(decks()) };
+  return Object.entries(PRACTICE).map(([key, [title, note]]) => row(title, key === "jour" && doneToday(scope) ? "Faite aujourd'hui, bravo !" : note, () => {
+    top(title, up, name);
+    if (!get[key]) return quizzes(scope, decks(), key);
+    const start = () => revise(main, get[key](), record, start, () => key === "jour" && markToday(scope));
+    start();
+  }));
 }
 
 function page(html, title) {
@@ -156,31 +183,27 @@ function page(html, title) {
 
 // Les quiz créés sur le PC pour ce cours ou ce dossier, puis toutes les questions.
 function quizzes(scope, decks, t) {
-  const start = (get) => () => { const items = get(); revise(main, items, t, record, start(get)); };
+  const start = (get) => () => { const items = get(); revise(main, items, record, start(get)); };
   const fresh = () => decks.map(({ id }) => load1(id));
   const every = questions(decks, t);
-  const rows = load("sujets", []).filter((s) => s.scope === scope && (s.kind === "vraifaux") === (t === "v")).map((s) => ({ name: s.name, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) })).filter((s) => s.n);
-  if (every.length) rows.push({ name: t === "v" ? "Toutes les phrases" : "Toutes les questions", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
+  const rows = load("sujets", []).filter((s) => s.scope === scope && ({ vraifaux: "v", erreur: "x" }[s.kind] ?? "q") === t).map((s) => ({ name: s.name, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) })).filter((s) => s.n);
+  if (every.length) rows.push({ name: t === "q" ? "Toutes les questions" : "Toutes les phrases", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
   main.replaceChildren(...rows.map(({ name, n, get }) => {
     const b = el("button", name, { onclick: start(get) });
-    b.append(el("small", `${n} ${t === "v" ? "phrase" : "question"}${n > 1 ? "s" : ""}`));
+    b.append(el("small", `${n} ${t === "q" ? "question" : "phrase"}${n > 1 ? "s" : ""}`));
     return b;
   }));
-  if (!rows.length) main.append(el("p", `${t === "v" ? "Aucun vrai ou faux" : "Aucun quiz"} pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.`, "box"));
+  if (!rows.length) main.append(el("p", `Rien ici pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.`, "box"));
 }
 
 // Un dossier : s'entraîner sur tous ses documents, ou en ouvrir un.
-function openFolder(folder, tab) {
-  const list = courses().filter((c) => c.folder === folder).sort((a, b) => byName(a.name, b.name)), ids = list.map((c) => c.id);
+function openFolder(folder) {
+  const list = courses().filter((c) => c.folder === folder).sort((a, b) => byName(a.name, b.name));
   if (!list.length) return home();
-  if (!tab) {
-    top(folder, home, "Mes cours");
-    const open = (key, note) => { const b = el("button", TABS[key], { onclick: () => openFolder(folder, key) }); b.append(el("small", note)); return b; };
-    return main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), open("c", "Écris le mot qui va avec la définition"), open("q", "Des questions à choix"), open("v", "Repère les phrases fausses"), (() => { const b = el("button", "Mon bilan", { onclick: () => bilan(folder) }); b.append(el("small", "Tes réussites et ce qu'il faut revoir")); return b; })(), el("h2", "Lire un document"), ...list.map(courseButton), el("button", "Renommer le dossier", { className: "button", onclick: () => askName(folder) }));
-  }
-  top(TABS[tab], () => openFolder(folder), folder);
-  if (tab !== "c") return quizzes("dossier " + folder, ids.map(load1), tab);
-  revise(main, questions(ids.map(load1), "c").slice(0, 20), "c", record, () => openFolder(folder, "c"));
+  top(folder, home, "Mes cours");
+  main.replaceChildren(el("h2", "S'entraîner sur tout le dossier"), ...training("dossier " + folder, list.map((c) => c.id), () => openFolder(folder), folder),
+    row("Mon bilan", "Tes réussites et ce qu'il faut revoir", () => bilan(folder)),
+    el("h2", "Lire un document"), ...list.map(courseButton), el("button", "Renommer le dossier", { className: "button", onclick: () => askName(folder) }));
 }
 
 function askName(folder) {
@@ -199,6 +222,7 @@ $("cancel-name").onclick = () => $("rename").close();
 function exercises(deck) {
   const last = lastByKey(answers(deck.id));
   main.replaceChildren(el("p", "Écris tes réponses ici. L'IA du PC les corrige quand tu lui envoies ton bilan.", { className: "soft" }));
+  if (!deck.parts.some((part) => part.exercices.length)) main.append(el("p", "Aucun exercice pour l'instant. Crée-les sur le PC, puis renvoie le cours vers l'iPhone.", "box"));
   deck.parts.forEach((part, p) => part.exercices.forEach((x, i) => {
     const box = el("div", "", { className: "box" });
     const area = el("textarea", "", { rows: 5, value: last.get(`e${p}/${i}`)?.texte ?? "" });
@@ -211,13 +235,6 @@ function exercises(deck) {
     } }));
     main.append(box);
   }));
-  main.append(el("button", "Supprimer ce cours du téléphone", { onclick: (e) => {
-    if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "Toucher encore pour supprimer le cours et ses réponses"; return; }
-    localStorage.removeItem("deck-" + deck.id);
-    localStorage.removeItem("reponses-" + deck.id);
-    save("cours", courses().filter((c) => c.id !== deck.id));
-    home();
-  } }));
 }
 
 const receive = async (get) => {

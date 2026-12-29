@@ -77,13 +77,13 @@ async function refresh() {
   if (ready && here) await show();
 }
 
-const TITLES = { c: "Cartes mémoire", quiz: "Quiz", vraifaux: "Vrai ou faux", exercices: "Exercices", examen: "Examen blanc", bilan: "Mon bilan", train: "M'entraîner" };
+const TITLES = { jour: "Révision du jour", c: "Cartes mémoire", quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur", exercices: "Exercices", examen: "Examen blanc", bilan: "Mon bilan", train: "M'entraîner" };
 async function show() {
   const at = ++turn, d = decks.find((d) => d.id === doc), reading = screen === "fiche" || screen === "maps";
   document.body.classList.toggle("focus", playing);
   $("#name").textContent = TITLES[screen] ?? d?.name ?? (folder || "À ranger");
   $("#back").hidden = screen === "home";
-  $("#back").textContent = "‹ " + (playing && screen !== "c" ? TITLES[screen] : reading ? folder || "À ranger" : d ? (screen === "train" ? d.name : TITLES.train) : folder);
+  $("#back").textContent = "‹ " + (playing && !DIRECT[screen] ? TITLES[screen] : reading ? folder || "À ranger" : d ? (screen === "train" ? d.name : TITLES.train) : folder);
   $("header div").hidden = !reading && screen !== "home";
   $("#train").hidden = $("#tabs").hidden = $("#move").hidden = $("#pdf").hidden = $("#web").hidden = !reading;
   $("#wifi").hidden = !d && !inside(folder).length;
@@ -100,11 +100,11 @@ async function show() {
   for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-pressed", b.dataset.view === screen);
   if (reading) return read(d, at);
   if (playing) return;
-  const nodes = screen === "home" ? await home() : screen === "train" ? [await actions()] : screen === "bilan" ? await bilan() : screen === "c" ? null : await library(screen);
+  const nodes = screen === "home" ? await home() : screen === "train" ? [await actions()] : screen === "bilan" ? await bilan() : DIRECT[screen] ? null : await library(screen);
   if (at !== turn) return; // un autre écran a été ouvert entre-temps
   if (nodes) return $("#body").replaceChildren(...nodes);
-  const cards = await cardsNow();
-  if (at === turn) play("c", cards, restart);
+  const items = await DIRECT[screen]();
+  if (at === turn) direct(items);
 }
 
 async function read(d, at) {
@@ -146,7 +146,7 @@ async function home() {
 // S'entraîner et S'évaluer, sur le dossier ou sur le document ouvert.
 async function actions() {
   const { scope } = place();
-  const [quiz, vraifaux, exercices, examen] = await Promise.all(["quiz", "vraifaux", "exercices", "examen"].map((k) => potasse.sets(scope, k)));
+  const [quiz, vraifaux, erreur, exercices, examen] = await Promise.all(["quiz", "vraifaux", "erreur", "exercices", "examen"].map((k) => potasse.sets(scope, k)));
   const note = ({ list, creating }, none) => {
     if (creating.length) return "Création en cours";
     const last = list.find((s) => s.scores.length)?.scores.at(-1);
@@ -154,7 +154,7 @@ async function actions() {
   };
   const open = (name, text) => row(name, TITLES[name], text, () => go({ screen: name }));
   const cols = el("div", "", "cols"), train = el("section"), test = el("section");
-  train.append(el("h3", "S'entraîner"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix")), open("vraifaux", note(vraifaux, "Repère les phrases fausses")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
+  train.append(el("h3", "S'entraîner"), open("jour", doneToday(scope) ? "Faite aujourd'hui, bravo !" : "10 questions, d'abord ce que tu as raté"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix")), open("vraifaux", note(vraifaux, "Repère les phrases fausses")), open("erreur", note(erreur, "Corrige le mot faux d'une phrase")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
   test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
   cols.append(train, test);
   return cols;
@@ -162,26 +162,33 @@ async function actions() {
 
 const record = (id, r) => potasse.answer(id, r).catch(fail);
 const limit = () => (doc ? undefined : 20); // sur un dossier, 20 questions à la fois
-const cardsNow = async () => questions(await potasse.study(place().ids), "c").slice(0, limit());
-const restart = async () => play("c", await cardsNow(), restart);
+// Écrans qui commencent tout de suite, sans liste à choisir.
+const DIRECT = {
+  c: async () => questions(await potasse.study(place().ids), "c").slice(0, limit()),
+  jour: async () => daily(await potasse.study(place().ids)),
+};
+function direct(items) {
+  const name = screen, { scope } = place();
+  play(items, async () => { const again = await DIRECT[name](); if (screen === name) direct(again); }, () => name === "jour" && markToday(scope));
+}
 
 function start(nodes) {
   playing = true;
   document.body.classList.add("focus");
-  $("#back").textContent = "‹ " + (screen === "c" ? (doc ? TITLES.train : folder) : TITLES[screen]);
+  $("#back").textContent = "‹ " + (DIRECT[screen] ? (doc ? TITLES.train : folder) : TITLES[screen]);
   if (nodes) $("#body").replaceChildren(...nodes);
   $("#body").scrollTop = 0;
 }
-function play(t, items, again, end) {
+function play(items, again, end) {
   start();
-  revise($("#body"), items, t, record, () => again().catch(fail), end);
+  revise($("#body"), items, record, () => again().catch(fail), end);
 }
 
-const NEW = { quiz: "Créer un nouveau quiz", vraifaux: "Créer un nouveau vrai ou faux", exercices: "Créer de nouveaux exercices", examen: "Créer un nouvel examen" };
-const NOUN = { quiz: "quiz", vraifaux: "vrai ou faux", exercices: "exercice", examen: "examen" };
+const NEW = { quiz: "Créer un nouveau quiz", vraifaux: "Créer un nouveau vrai ou faux", erreur: "Créer de nouvelles phrases à corriger", exercices: "Créer de nouveaux exercices", examen: "Créer un nouvel examen" };
+const NOUN = { quiz: "quiz", vraifaux: "vrai ou faux", erreur: "exercice de ce genre", exercices: "exercice", examen: "examen" };
 // Ce qui a déjà été créé, à refaire, et de quoi en créer un nouveau.
 async function library(kind) {
-  const { scope, ids } = place(), t = { quiz: "q", vraifaux: "v", exercices: "e" }[kind];
+  const { scope, ids } = place(), t = { quiz: "q", vraifaux: "v", erreur: "x", exercices: "e" }[kind];
   const [{ list, creating, annales }, all] = await Promise.all([potasse.sets(scope, kind), potasse.study(ids)]);
   const create = (options) => run(() => { potasse.createSet({ scope, ids, kind, ...options }).catch(fail); });
   const line = (title, note, onclick, remove) => {
@@ -201,7 +208,7 @@ async function library(kind) {
     const decks = await potasse.study(ids);
     if (kind === "examen") { start(); return exam($("#body"), set, decks); }
     if (kind === "exercices") return papers(pick(decks, "e", set.exercices));
-    play(t, pick(decks, t, set.quiz), openSet(set), (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail));
+    play(pick(decks, t, set.quiz), openSet(set), (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail));
   };
   const nodes = [el("button", NEW[kind], { className: "main", onclick: create(), disabled: creating.length > 0 })];
   for (const c of creating) nodes.push(el("p", `Création en cours : ${many(c.done, "étape")} sur ${c.total}. Compte quelques minutes. Tu peux continuer à lire ton cours.`, "box"));
@@ -219,9 +226,9 @@ async function library(kind) {
   const every = t ? questions(all, t) : [];
   const mixed = async () => {
     const items = questions(await potasse.study(ids), t).slice(0, limit());
-    if (t !== "e") play(t, items, mixed); else papers(items);
+    if (t !== "e") play(items, mixed); else papers(items);
   };
-  if (every.length) nodes.push(line({ q: "Toutes les questions", v: "Toutes les phrases", e: "Tous les exercices" }[t], `${every.length} en tout${doc ? "" : ", 20 à la fois"}, en commençant par ce que tu n'as pas encore réussi`, mixed));
+  if (every.length) nodes.push(line({ q: "Toutes les questions", v: "Toutes les phrases", x: "Toutes les phrases", e: "Tous les exercices" }[t], `${every.length} en tout${doc ? "" : ", 20 à la fois"}, en commençant par ce que tu n'as pas encore réussi`, mixed));
   if (!list.length && !every.length && !creating.length) nodes.push(el("p", `Aucun ${NOUN[kind]} pour l'instant.`, "soft"));
   return nodes;
 }
@@ -407,7 +414,7 @@ on("#new", async () => {
   await go({ folder: name, doc: null, screen: "home" });
 });
 on("#back", () => {
-  if (playing && screen !== "c") return go({});
+  if (playing && !DIRECT[screen]) return go({});
   if (screen === "fiche" || screen === "maps") return go({ doc: null, screen: "home" });
   return go({ screen: !doc ? "home" : screen === "train" ? "fiche" : "train" });
 });

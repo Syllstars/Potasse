@@ -47,3 +47,4 @@ dialog{width:min(92vw,460px);padding:26px;border:1px solid var(--line);border-ra
 body.drag main{outline:3px dashed var(--mark);outline-offset:-10px}
 .hint{font-size:1.1rem}#body form>button{display:block;width:100%;min-height:48px;margin-top:10px}#body>input{display:block}#body form>button{text-align:center}
 .two .choice{flex:1;justify-content:center;font-size:1.1rem}
+#body .words button{display:inline-block;width:auto;min-height:0;margin:3px 0;padding:3px 7px;border-radius:9px;font-weight:600;background:none;border:1px dashed var(--line)}#body .words [aria-pressed=true]{border:1px solid var(--mark);background:var(--card)}

@@ -3,18 +3,19 @@ const el = (tag, text = "", props = {}) => Object.assign(document.createElement(
 const OWL = new URL("icon-180.png", document.currentScript.src).href;
 const lastByKey = (answers) => new Map([...answers].sort((a, b) => a.d.localeCompare(b.d)).map((a) => [`${a.t}${a.p}/${a.i}`, a]));
 
-// Un vrai ou faux (v) est une question de quiz à deux choix ; ses réponses sont enregistrées comme celles du quiz.
-const LISTS = { q: "quiz", v: "quiz", c: "cartes", e: "exercices" };
-const isTrueFalse = (item) => item.choix?.length === 2;
+// Les vrai ou faux (v) et les phrases à corriger (x) sont rangés avec les questions de quiz, et leurs réponses enregistrées comme celles du quiz.
+const LISTS = { q: "quiz", v: "quiz", x: "quiz", c: "cartes", e: "exercices" };
+const typeOf = (item) => (item.genre === "erreur" ? "x" : item.choix?.length === 2 ? "v" : "q");
+const saved = (t) => (LISTS[t] === "quiz" ? "q" : t);
 
 // Questions de tous les cours donnés. Ordre : jamais vues, puis ratées, puis réussies, mélangées s'il y a plusieurs cours.
 function questions(decks, t) {
   return decks.flatMap(({ id, name, parts, answers }) => {
     const last = lastByKey(answers);
     return parts.flatMap((part, p) => part[LISTS[t]].flatMap((item, i) => {
-      if ((t === "q" || t === "v") && isTrueFalse(item) !== (t === "v")) return [];
-      const a = last.get(`${t === "v" ? "q" : t}${p}/${i}`);
-      return { ...item, id, p, i, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
+      if (LISTS[t] === "quiz" && typeOf(item) !== t) return [];
+      const a = last.get(`${saved(t)}${p}/${i}`);
+      return { ...item, t, id, p, i, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
     }));
   }).sort((a, b) => a.rank - b.rank || a.mix - b.mix);
 }
@@ -24,6 +25,27 @@ function pick(decks, t, refs) {
   const all = new Map(questions(decks, t).map((q) => [`${q.id}/${q.p}/${q.i}`, q]));
   return refs.flatMap((r) => { const q = all.get(`${r.id}/${r.p}/${r.i}`); return q ? [{ ...q, w: r.w }] : []; });
 }
+
+// Révision du jour : dix questions de tous les genres. D'abord les ratées, puis celles à revoir (1, 3, 7, 14 puis 30 jours
+// après les bonnes réponses de suite), puis les nouvelles, et enfin les plus anciennes.
+function daily(decks, now = Date.now()) {
+  const history = new Map();
+  for (const { id, answers } of decks) for (const a of [...answers].sort((a, b) => a.d.localeCompare(b.d))) {
+    const key = `${id}${a.t}${a.p}/${a.i}`, before = history.get(key);
+    history.set(key, { row: a.ok ? (before?.row ?? 0) + 1 : 0, at: Date.parse(a.d) });
+  }
+  const mix = (list) => list.map((item) => ({ item, r: Math.random() })).sort((a, b) => a.r - b.r).map(({ item }) => item);
+  const all = mix(["c", "q", "v", "x"].flatMap((t) => questions(decks, t))).map((item) => {
+    const h = history.get(`${item.id}${saved(item.t)}${item.p}/${item.i}`);
+    const due = h && now - h.at >= [1, 3, 7, 14, 30][Math.min(h.row, 5) - 1] * 864e5;
+    return { item, order: !h ? 2 : !h.row ? 0 : due ? 1 : 3, at: h?.at ?? 0 };
+  });
+  return mix(all.sort((a, b) => a.order - b.order || a.at - b.at).slice(0, 10).map(({ item }) => item));
+}
+// Retient sur cet appareil que la révision du jour est faite.
+const today = () => new Date().toLocaleDateString("fr");
+const doneToday = (scope) => localStorage.getItem("jour " + scope) === today();
+const markToday = (scope) => localStorage.setItem("jour " + scope, today());
 
 const plain = (s) => s.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9α-ω]+/g, " ").trim();
 const wordsOf = (s, whole) => (plain(s).replace(/^(les?|la|une?|des|du|l|d) (?=.)/, "").match(/\S+/g) ?? []).map((w) => (w.length > 3 && !whole ? w.replace(/[sx]$/, "") : w));
@@ -65,8 +87,8 @@ function check(text, accept, others = []) {
   return accept.some((a) => { const w = wordsOf(a), full = wordsOf(a, true); return w.length === typed.length && w.every((x, i) => oneTypo(typed[i], x) || oneTypo(raw[i], full[i])); }) && "faute";
 }
 
-// Déroule les questions dans `box`. t : "q" (quiz), "v" (vrai ou faux) ou "c" (cartes). record(id, réponse) enregistre, again() recommence, end(bonnes, total) à la fin.
-function revise(box, items, t, record, again, end) {
+// Déroule dans `box` les questions données par questions(), pick() ou daily(). record(id, réponse) enregistre, again() recommence, end(bonnes, total) à la fin.
+function revise(box, items, record, again, end) {
   let at = 0, good = 0;
   const queue = [...items]; // une carte ratée revient une fois à la fin, sans changer le résultat
   const next = (ok) => { if (ok && at < items.length) good++; at++; step(); };
@@ -76,7 +98,7 @@ function revise(box, items, t, record, again, end) {
       const head = el("div", "", "at"), first = at < items.length;
       head.append(el("progress", "", { max: queue.length, value: at + 1 }), first ? `${at + 1} sur ${items.length}` : `Encore ${queue.length - at}`);
       box.replaceChildren(head, el("p", (first ? "" : "À revoir · ") + queue[at].titre, "soft"));
-      return (t === "c" ? card : question)(queue[at]);
+      return ({ c: card, x: mistake }[queue[at].t] ?? question)(queue[at]);
     }
     box.replaceChildren(items.length ? say(`Terminé : ${good} sur ${items.length}.`, good === items.length ? "Tout est juste, bravo !" : "Recommence pour revoir ce que tu as raté.") : el("p", "Rien ici pour l'instant.", "box"));
     if (items.length) { end?.(good, items.length); box.append(el("button", "Recommencer", { className: "main", onclick: again })); }
@@ -88,25 +110,59 @@ function revise(box, items, t, record, again, end) {
     node.append(el("img", "", { src: OWL, alt: "" }), words);
     return node;
   };
-  const save = (item, ok) => record(item.id, { t: t === "v" ? "q" : t, p: item.p, i: item.i, ok, d: new Date().toISOString() });
+  const save = (item, ok) => record(item.id, { t: saved(item.t), p: item.p, i: item.i, ok, d: new Date().toISOString() });
 
-  function card(item) {
-    const { ask, hint, answer, accept } = toWrite(item), first = at < items.length;
-    const form = el("form"), field = el("input", "", { autocomplete: "off", autocapitalize: "off", spellcheck: false, enterKeyHint: "done", placeholder: hint ? "Le mot qui manque" : "Ta réponse" });
-    field.setAttribute("aria-label", field.placeholder);
+  // Champ de réponse à écrire. judge(texte ou null) renvoie { ok, title, text } après « Vérifier » ou « Je ne sais pas ».
+  function write(item, placeholder, judge) {
+    const form = el("form"), field = el("input", "", { autocomplete: "off", autocapitalize: "off", spellcheck: false, enterKeyHint: "done", placeholder }), first = at < items.length;
+    field.setAttribute("aria-label", placeholder);
     field.setAttribute("autocorrect", "off"); // sinon l'iPhone écrit la réponse à la place de l'étudiant
-    const show = (ok) => {
+    const show = (typed) => {
+      const { ok, title, text } = judge(typed);
       if (first) { save(item, !!ok); if (!ok) queue.push(item); }
       field.disabled = true;
       field.className = ok ? "v" : "f";
-      const go = el("button", at + 1 < queue.length ? "Carte suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      form.replaceWith(field, say(ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait.", ok === true ? (hint ? item.reponse : answer) : `La réponse : ${answer}.${!ok && first ? " Cette carte reviendra à la fin." : ""}`), go);
+      const go = el("button", at + 1 < queue.length ? "Suivant" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
+      form.replaceWith(field, say(title ?? (ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait."), text + (!ok && first ? " Cette question reviendra à la fin." : "")), go);
       go.focus();
       go.scrollIntoView({ block: "nearest" });
     };
-    const others = items.map((i) => toWrite(i).answer).filter((a) => a !== answer);
-    form.onsubmit = (e) => { e.preventDefault(); if (field.value.trim()) show(check(field.value, accept, others)); };
-    form.append(field, el("button", "Vérifier", "main"), el("button", "Je ne sais pas", { type: "button", onclick: () => show(false) }));
+    form.onsubmit = (e) => { e.preventDefault(); if (field.value.trim()) show(field.value); };
+    form.append(field, el("button", "Vérifier", "main"), el("button", "Je ne sais pas", { type: "button", onclick: () => show(null) }));
+    return { form, field };
+  }
+
+  // Trouver l'erreur : toucher le mot faux, puis écrire le bon.
+  function mistake(item) {
+    const [wrong, right] = item.choix, from = item.debut, to = from + wrong.length, sentence = el("p", "", "q words");
+    let chosen;
+    const words = [...item.question.matchAll(/\S+/g)].map((m) => ({ bad: m.index < to && m.index + m[0].length > from, node: el("button", m[0], { type: "button", onclick: (e) => {
+      chosen = words.find((w) => w.node === e.target);
+      for (const w of words) w.node.setAttribute("aria-pressed", w === chosen);
+      form.hidden = false;
+      field.placeholder = `À la place de « ${m[0].replace(/[.,;:!?]+$/, "")} »`;
+      field.setAttribute("aria-label", field.placeholder);
+      field.focus();
+    } }) }));
+    sentence.append(...words.flatMap((w) => [w.node, " "]));
+    const { form, field } = write(item, "Le bon mot", (typed) => {
+      for (const w of words) { w.node.disabled = true; if (w.bad) w.node.classList.add("f"); }
+      const found = !!chosen?.bad, ok = found && typed !== null && check(typed, [right], [wrong]);
+      return { ok, title: found && !ok ? "Bon endroit, mais pas le bon mot." : undefined, text: `La phrase juste : ${item.explication}` };
+    });
+    form.hidden = true;
+    const skip = el("button", "Je ne sais pas", { onclick: () => { skip.remove(); form.hidden = false; form.lastChild.click(); } });
+    new MutationObserver(() => form.hidden || skip.remove()).observe(form, { attributes: true });
+    box.append(el("p", "Un mot est faux dans cette phrase. Touche-le, puis écris le bon.", "soft"), sentence, form, skip);
+  }
+
+  function card(item) {
+    const { ask, hint, answer, accept } = toWrite(item);
+    const others = items.filter((i) => i.t === "c").map((i) => toWrite(i).answer).filter((a) => a !== answer);
+    const { form, field } = write(item, hint ? "Le mot qui manque" : "Ta réponse", (typed) => {
+      const ok = typed !== null && check(typed, accept, others);
+      return { ok, text: ok === true ? (hint ? item.reponse : answer) : `La réponse : ${answer}.` };
+    });
     box.append(el("p", ask, "q"), ...(hint ? [el("p", hint, "hint")] : []), form);
     field.focus();
   }
@@ -119,11 +175,11 @@ function revise(box, items, t, record, again, end) {
       buttons.forEach((b) => (b.disabled = true));
       buttons[item.bonne].classList.add("v");
       if (!ok) buttons[k].classList.add("f");
-      const go = el("button", at + 1 < items.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !isTrueFalse(item) ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), go);
+      const go = el("button", at + 1 < queue.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
+      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), go);
       go.scrollIntoView({ block: "nearest" });
-    } }); b.append(...(isTrueFalse(item) ? [] : [el("b", "ABCDEF"[k])]), el("span", c)); return b; });
-    if (isTrueFalse(item)) { const two = el("div", "", "two"); two.append(...buttons); box.append(two); } else box.append(...buttons);
+    } }); b.append(...((item.t === "v") ? [] : [el("b", "ABCDEF"[k])]), el("span", c)); return b; });
+    if ((item.t === "v")) { const two = el("div", "", "two"); two.append(...buttons); box.append(two); } else box.append(...buttons);
   }
   step();
 }
