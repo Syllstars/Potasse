@@ -2,7 +2,6 @@ name: Installateur Windows
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -24,7 +23,15 @@ jobs:
         with:
           name: Exopont-Installation
           path: dist/Exopont-Installation.exe
-      # Une étiquette v1.2.3 prépare un brouillon de version, à publier à la main.
-      - if: startsWith(github.ref, 'refs/tags/')
-        run: gh release create ${{ github.ref_name }} dist/Exopont-Installation.exe --draft --title "Exopont ${{ github.ref_name }}" --notes "Télécharge Exopont-Installation.exe puis lance-le."
+      # Prépare un brouillon de version pour le numéro de package.json, à publier à la main.
+      # Une version déjà publiée n'est jamais modifiée : augmenter le numéro pour en préparer une autre.
+      - if: github.ref == 'refs/heads/main'
+        shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          case "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" in
+            true) gh release upload "$tag" dist/Exopont-Installation.exe --clobber ;;
+            false) echo "$tag est déjà publiée." ;;
+            *) gh release create "$tag" dist/Exopont-Installation.exe --draft --target main --title "Exopont $tag" --notes "Télécharge Exopont-Installation.exe puis lance-le. Le mode d'emploi est sur la page d'accueil du dépôt." ;;
+          esac
