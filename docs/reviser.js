@@ -2,22 +2,27 @@
 const el = (tag, text = "", props = {}) => Object.assign(document.createElement(tag), { textContent: text }, typeof props === "string" ? { className: props } : props);
 const lastByKey = (answers) => new Map([...answers].sort((a, b) => a.d.localeCompare(b.d)).map((a) => [`${a.t}${a.p}/${a.i}`, a]));
 
-// Questions de tous les cours donnés. Ordre : jamais vues, puis ratées, puis réussies, mélangées si `mix`.
-function questions(decks, t, mix = decks.length > 1) {
-  const items = decks.flatMap(({ id, name, parts, answers }) => {
+const LISTS = { q: "quiz", c: "cartes", e: "exercices" };
+
+// Questions de tous les cours donnés. Ordre : jamais vues, puis ratées, puis réussies, mélangées s'il y a plusieurs cours.
+function questions(decks, t) {
+  return decks.flatMap(({ id, name, parts, answers }) => {
     const last = lastByKey(answers);
-    return parts.flatMap((part, p) => part[t === "q" ? "quiz" : "cartes"].map((item, i) => {
+    return parts.flatMap((part, p) => part[LISTS[t]].map((item, i) => {
       const a = last.get(`${t}${p}/${i}`);
-      return { ...item, id, p, i, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: mix ? Math.random() : 0 };
+      return { ...item, id, p, i, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
     }));
-  });
-  items.sort((a, b) => a.rank - b.rank || a.mix - b.mix);
-  return decks.length > 1 ? items.slice(0, 20) : items;
+  }).sort((a, b) => a.rank - b.rank || a.mix - b.mix);
 }
 
-// Déroule les questions dans `box`. t : "q" (quiz) ou "c" (cartes). record(id, réponse) enregistre, again() recommence.
-function revise(box, decks, t, record, again) {
-  const items = questions(decks, t);
+// Les questions d'un quiz créé à la demande, dans son ordre. Celles d'un cours supprimé disparaissent.
+function pick(decks, t, refs) {
+  const all = new Map(questions(decks, t).map((q) => [`${q.id}/${q.p}/${q.i}`, q]));
+  return refs.flatMap((r) => { const q = all.get(`${r.id}/${r.p}/${r.i}`); return q ? [{ ...q, w: r.w }] : []; });
+}
+
+// Déroule les questions dans `box`. t : "q" (quiz) ou "c" (cartes). record(id, réponse) enregistre, again() recommence, end(bonnes, total) à la fin.
+function revise(box, items, t, record, again, end) {
   let at = 0, good = 0;
   const next = (ok) => { if (ok) good++; at++; step(); };
   const step = () => {
@@ -27,7 +32,7 @@ function revise(box, decks, t, record, again) {
       return (t === "q" ? question : card)(items[at]);
     }
     box.replaceChildren(el("p", items.length ? `Terminé : ${good} sur ${items.length}.` : "Rien ici pour l'instant.", { className: "box q" }));
-    if (items.length) box.append(el("button", decks.length > 1 ? "Continuer avec d'autres questions" : "Recommencer", { className: "main", onclick: again }));
+    if (items.length) { end?.(good, items.length); box.append(el("button", "Recommencer", { className: "main", onclick: again })); }
   };
   const save = (item, ok) => record(item.id, { t, p: item.p, i: item.i, ok, d: new Date().toISOString() });
 

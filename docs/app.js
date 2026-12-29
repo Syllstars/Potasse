@@ -18,6 +18,8 @@ function addCourse(text) {
     try { save("deck-" + deck.id, deck); } catch { throw new Error("Mémoire pleine : supprime un ancien cours."); }
     save("cours", [{ id: deck.id, name: deck.name, folder: deck.folder }, ...courses().filter((c) => c.id !== deck.id)]);
   }
+  const sent = new Set((data.sujets ?? []).map((s) => s.id));
+  save("sujets", [...(data.sujets ?? []), ...load("sujets", []).filter((s) => !sent.has(s.id))]);
   navigator.storage?.persist?.();
 }
 
@@ -37,12 +39,13 @@ function home() {
     const inside = list.filter((c) => (c.folder || "") === folder);
     if (folder) main.append(el("h2", folder));
     main.append(...inside.map(button));
-    if (folder && inside.length > 1) main.append(el("button", "Quiz sur tout le dossier", { className: "button", onclick: () => openFolder(folder) }));
+    if (folder && inside.length > 1) main.append(el("button", "Quiz et cartes du dossier", { className: "button", onclick: () => openFolder(folder) }));
   }
   if (!list.length) main.append(el("p", "Aucun cours pour l'instant. Ajoute celui que tu as préparé sur le PC."));
   if (!list.length && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent))
     main.append(el("p", "D'abord, installe Potasse : touche Partager, puis « Sur l'écran d'accueil », et ouvre-le depuis son icône.", { className: "box" }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
+  if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { addCourse(await (await fetch("exemple.json")).text()); home(); } }));
   if (list.some(({ id }) => answers(id).length)) main.append(el("button", "Copier mon bilan", { className: "button", onclick: copyResults }));
 }
 
@@ -66,7 +69,8 @@ function open(id, tab = "fiche") {
   main.className = tab === "fiche" || tab === "schemas" ? "frame" : "";
   main.scrollTop = 0;
   if (tab === "e") exercises(deck);
-  else if (tab === "c" || tab === "q") revise(main, [load1(id)], tab, record, () => open(id, tab));
+  else if (tab === "c") revise(main, questions([load1(id)], "c"), "c", record, () => open(id, "c"));
+  else if (tab === "q") quizzes(id, [load1(id)]);
   else page(deck[tab], TABS[tab]);
 }
 
@@ -74,6 +78,21 @@ function page(html, title) {
   const frame = el("iframe", "", { title, srcdoc: html });
   frame.setAttribute("sandbox", "");
   main.replaceChildren(frame);
+}
+
+// Les quiz créés sur le PC pour ce cours ou ce dossier, puis toutes les questions.
+function quizzes(scope, decks) {
+  const start = (get) => () => { const items = get(); revise(main, items, "q", record, start(get)); };
+  const fresh = () => decks.map(({ id }) => load1(id));
+  const every = questions(decks, "q");
+  const rows = load("sujets", []).filter((s) => s.scope === scope).map((s) => ({ name: s.name, n: pick(decks, "q", s.quiz).length, get: () => pick(fresh(), "q", s.quiz) })).filter((s) => s.n);
+  if (every.length) rows.push({ name: "Toutes les questions", n: every.length, get: () => questions(fresh(), "q").slice(0, decks.length > 1 ? 20 : undefined) });
+  main.replaceChildren(...rows.map(({ name, n, get }) => {
+    const b = el("button", name, { onclick: start(get) });
+    b.append(el("small", `${n} question${n > 1 ? "s" : ""}`));
+    return b;
+  }));
+  if (!rows.length) main.append(el("p", "Aucun quiz pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.", "box"));
 }
 
 // Quiz ou cartes sur tous les cours d'un dossier.
@@ -87,7 +106,8 @@ function openFolder(folder, tab = "q") {
     return b;
   }));
   main.className = "";
-  revise(main, ids.map(load1), tab, record, () => openFolder(folder, tab));
+  if (tab === "q") return quizzes("dossier " + folder, ids.map(load1));
+  revise(main, questions(ids.map(load1), "c").slice(0, 20), "c", record, () => openFolder(folder, "c"));
 }
 
 function exercises(deck) {

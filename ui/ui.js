@@ -19,7 +19,7 @@ async function refresh() {
     const b = el("button", d.name);
     b.append(el("small", d.running ? `En cours : ${d.done} sur ${d.total}` : d.waiting ? `En attente : ${d.done} sur ${d.total}` : d.done < d.total ? `En pause : ${d.done} sur ${d.total}` : "Prêt"));
     if (d.id === current && !group) b.setAttribute("aria-current", "true");
-    b.onclick = () => { current = d.id; group = null; started = null; fail(); refresh().catch(fail); };
+    b.onclick = () => { current = d.id; group = null; showTab(["fiche", "maps", "bilan"].includes(tab) ? tab : "fiche"); playing = false; started = null; fail(); refresh().catch(fail); };
     return b;
   };
   const folders = [...new Set(decks.map((d) => d.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -33,7 +33,9 @@ async function refresh() {
     box.append(el("summary", f), all, ...decks.filter((d) => d.folder === f).map(button));
     return box;
   }), ...decks.filter((d) => !d.folder).map(button));
+  if (group) $("#group h2").textContent = group;
   if (ready && current && !group) await show();
+  if (ready && current && (group || $("#fiche").hidden) && !["fiche", "maps", "bilan"].includes(tab)) await study();
 }
 
 async function show() {
@@ -55,7 +57,7 @@ async function show() {
     : d.done === d.total ? "Écriture de la synthèse…"
     : `Partie ${d.done + 1} sur ${d.total} en préparation${minutes ? `, encore ${minutes} min environ` : ", plusieurs minutes par partie"}. Tu peux déjà lire ce qui est prêt.`;
   for (const b of ["#wifi", "#phone", "#pdf"]) $(b).disabled = !d.done;
-  if (!practising) bilan(d);
+  bilan(d);
   // Ne recharge que si le contenu a changé, pour ne pas effacer un quiz ou une réponse en cours.
   const version = d.id + d.html.length + JSON.stringify(d.exercises.map((e) => e.date ?? 0));
   if (version === shown) return;
@@ -65,66 +67,117 @@ async function show() {
   frame.onload = () => frame.contentWindow.scrollTo(0, top);
   $("#maps").srcdoc = d.maps;
   frame.srcdoc = d.html || "<style>:root{color-scheme:light dark}</style><p style='font:16px system-ui;padding:20px'>La première partie arrive…";
-  if (!same) { $("#exercises").replaceChildren(); studied = null; }
-  if (tab === "c" || tab === "q") await study(!same);
-  if (tab === "exam" && !same) await exam($("#exam"), [current], current);
-  // Une réponse arrivée du téléphone remplace le bloc affiché, sauf si on est en train d'y écrire.
-  $("#exercises").querySelectorAll("article").forEach((node, i) => {
-    const e = d.exercises[i], area = $("textarea", node);
-    if ((e.reponse ?? "") !== area.value && !e.correction && e.reponse && document.activeElement !== area) node.replaceWith(exercise(d.id, e));
-  });
-  const have = $("#exercises").querySelectorAll("article").length;
-  if (!have) $("#exercises").replaceChildren(...(d.exercises.length ? [] : [el("p", "Les exercices apparaîtront ici dès que la première partie sera prête.")]));
-  $("#exercises").append(...d.exercises.slice(have).map((e) => exercise(d.id, e)));
 }
 
-// Quiz et cartes mémoire du cours ouvert. Ne se relance pas quand une nouvelle partie arrive au milieu d'un quiz.
-let tab = "fiche", studied;
+// Espace de travail d'un cours (dans #study) ou d'un dossier (dans #group) : tab = "c", "quiz", "exercices" ou "examen".
+let tab = "fiche", studied, playing = false; // playing : un quiz ou une copie est ouvert, ne pas le remplacer par la liste
+const place = () => group
+  ? { box: $("#group .study"), scope: "dossier " + group, ids: decks.filter((d) => d.folder === group).map((d) => d.id) }
+  : { box: $("#study"), scope: current, ids: [current] };
+const record = (id, r) => potasse.answer(id, r).catch(fail);
+
 async function study(force) {
-  if (!force && studied === tab) return;
-  studied = tab;
-  await start($("#study"), [current], tab, () => study(true));
+  const at = place(), key = at.scope + tab;
+  if (!force && playing && studied === key) return; // une nouvelle partie est arrivée au milieu d'un quiz
+  studied = key;
+  playing = tab === "c";
+  if (tab === "c") return play(at, "c", questions(await potasse.study(at.ids), "c").slice(0, group ? 20 : undefined));
+  await library(at, tab);
 }
-async function start(box, ids, t, again) {
-  revise(box, await potasse.study(ids), t, (id, r) => potasse.answer(id, r).catch(fail), () => again().catch(fail));
+
+function play({ box }, t, items, end) {
+  playing = true;
+  revise(box, items, t, record, () => (end ? end.again() : study(true)).catch(fail), end?.done);
 }
-async function openGroup(folder, t) {
+
+const NEW = { quiz: "Créer un nouveau quiz", exercices: "Créer de nouveaux exercices", examen: "Créer un nouvel examen" };
+const NOUN = { quiz: "quiz", exercices: "exercices", examen: "examen" };
+// Ce qui a déjà été créé, à refaire, et de quoi en créer un nouveau.
+async function library(at, kind) {
+  const { box, scope, ids } = at;
+  const [{ list, creating, annales }, all] = await Promise.all([potasse.sets(scope, kind), potasse.study(ids)]);
+  if (studied !== scope + kind || playing) return;
+  const create = (options) => () => { fail(); potasse.createSet({ scope, ids, kind, ...options }).catch(fail); };
+  const row = (title, note, onclick, remove) => {
+    const open = el("button", title, { onclick: () => { fail(); Promise.resolve(onclick()).catch(fail); } });
+    open.append(el("small", note, "soft"));
+    if (!remove) return open;
+    const line = el("div", "", "line");
+    line.append(open, el("button", "Supprimer", { className: "del", onclick: (e) => {
+      if (e.target.dataset.sure) return remove().then(() => study(true)).catch(fail);
+      e.target.dataset.sure = 1; e.target.textContent = "Confirmer";
+    } }));
+    line.lastChild.setAttribute("aria-label", `Supprimer ${title}`);
+    return line;
+  };
+  const openSet = (set) => async () => {
+    const decks = await potasse.study(ids);
+    playing = true;
+    if (kind === "examen") return exam(box, set, decks);
+    if (kind === "exercices") return box.replaceChildren(back(), el("h3", set.name), ...pick(decks, "e", set.exercices).map((e) => exercise(e.id, { ...e, part: e.p, index: e.i })));
+    play(at, "q", pick(decks, "q", set.quiz), { again: openSet(set), done: (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail) });
+  };
+  const nodes = [el("button", NEW[kind], { className: "main", onclick: create(), disabled: creating.length > 0 })];
+  for (const c of creating) nodes.push(el("p", `Création en cours : ${c.done} étape${c.done > 1 ? "s" : ""} sur ${c.total}. Compte quelques minutes. Tu peux continuer à lire ton cours.`, "box"));
+  if (kind === "examen") {
+    nodes.push(el("h3", "Annales"), el("p", "Importe un ancien sujet : l'IA en crée un nouveau avec les mêmes types de questions et le même barème, sur le contenu du cours.", "soft"));
+    for (const a of annales) nodes.push(row(a.name, "Créer un sujet sur ce modèle", create({ annale: a.id }), () => potasse.removeAnnale(a.id)));
+    nodes.push(el("button", "Importer une annale", { onclick: async () => { fail(); try { await potasse.addAnnale(scope); await study(true); } catch (e) { fail(e); } } }));
+  }
+  if (list.length) nodes.push(el("h3", kind === "examen" ? "Examens déjà créés" : "Déjà créés"));
+  for (const set of list) {
+    const last = set.scores.at(-1), n = set.quiz.length + set.exercices.length;
+    const draft = kind === "examen" && localStorage.getItem("examen " + set.id);
+    nodes.push(row(set.name, `${new Date(set.date).toLocaleDateString("fr")} · ${n} question${n > 1 ? "s" : ""}${last ? ` · dernier résultat : ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}${draft && !JSON.parse(draft).done ? " · copie commencée" : ""}`, openSet(set), () => { localStorage.removeItem("examen " + set.id); return potasse.removeSet(set.id); }));
+  }
+  const t = { quiz: "q", exercices: "e" }[kind], every = t ? questions(all, t) : [];
+  if (every.length) nodes.push(row(kind === "quiz" ? "Toutes les questions" : "Tous les exercices", `${every.length} en tout${group ? ", 20 à la fois" : ""}, en commençant par ce que tu n'as pas encore réussi`, async () => {
+    playing = true;
+    const items = questions(await potasse.study(ids), t).slice(0, group ? 20 : undefined);
+    if (t === "q") return play(at, "q", items);
+    box.replaceChildren(back(), ...items.map((e) => exercise(e.id, { ...e, part: e.p, index: e.i })));
+  }));
+  if (!list.length && !every.length && !creating.length) nodes.push(el("p", `Aucun ${NOUN[kind]} pour l'instant.`, "soft"));
+  box.replaceChildren(...nodes);
+}
+const back = () => el("button", "‹ Retour à la liste", { onclick: () => study(true).catch(fail) });
+
+async function openGroup(folder) {
   fail();
   group = folder;
+  if (!["c", "quiz", "exercices", "examen"].includes(tab)) tab = "quiz";
   await refresh();
-  $("#group h2").textContent = folder;
-  const ids = decks.filter((d) => d.folder === folder).map((d) => d.id);
-  if (t === "exam") return exam($("#group .study"), ids, "dossier " + folder);
-  if (t) return start($("#group .study"), ids, t, () => openGroup(folder, t));
-  $("#group .study").replaceChildren(el("p", `${ids.length} cours dans ce dossier. Le quiz mélange 20 questions prises dans tous ces cours, en commençant par celles que tu n'as jamais vues.`));
 }
-for (const b of document.querySelectorAll("#group [data-t]")) b.onclick = () => openGroup(group, b.dataset.t).catch(fail);
+function showTab(name) {
+  tab = name;
+  for (const o of document.querySelectorAll("[data-tab]")) o.setAttribute("aria-pressed", o.dataset.tab === tab);
+  const panel = ["fiche", "maps", "bilan"].includes(tab) ? tab : "study";
+  for (const id of ["fiche", "maps", "study", "bilan"]) $("#" + id).hidden = id !== panel;
+}
+for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => { fail(); showTab(b.dataset.tab); playing = false; refresh().catch(fail); };
 $("#folder").onchange = () => { $("#folder").blur(); potasse.setFolder(current, $("#folder").value).catch(fail); };
 
-// Examen blanc sur 20 : 10 questions de quiz et 3 exercices tirés des cours, corrigés à la fin seulement.
-// ponytail: réutilise les questions déjà écrites, donc instantané ; écrire de vrais sujets quand on aura des annales comme modèle.
+// Examen ramené sur 20, corrigé seulement quand la copie est rendue.
 // La copie est gardée dans localStorage, pour survivre à une fermeture de l'application.
-async function exam(box, ids, name) {
-  const key = "examen " + name;
+async function exam(box, set, decks) {
+  const key = "examen " + set.id;
   const keep = () => localStorage.setItem(key, JSON.stringify(paper));
-  let paper = JSON.parse(localStorage.getItem(key));
-  if (!paper) {
-    const all = await potasse.study(ids);
-    const written = all.flatMap(({ id, name, parts }) => parts.flatMap((p, part) => p.exercices.map((e, index) => ({ ...e, id, part, index, titre: ids.length > 1 ? name : p.titre, at: Math.random() }))));
-    paper = { quiz: questions(all, "q", true).slice(0, 10), written: written.sort((a, b) => a.at - b.at).slice(0, 3) };
-  }
+  const paper = JSON.parse(localStorage.getItem(key)) ?? { quiz: pick(decks, "q", set.quiz), written: pick(decks, "e", set.exercices).map(({ reponse, correction, ...e }) => e) };
   const { quiz, written } = paper;
-  if (!quiz.length || !written.length) return box.replaceChildren(el("p", "L'examen sera possible dès que la première partie du cours sera prête."));
-  const quizPoints = 10 / quiz.length, points = 10 / written.length, fr = (n) => (Math.round(n * 10) / 10).toLocaleString("fr");
+  // Sans barème d'annale, le quiz vaut autant que les exercices.
+  const weight = (q, list) => q.w ?? 1 / list.length;
+  const total = [quiz, written].flatMap((list) => list.map((q) => weight(q, list))).reduce((a, b) => a + b, 0);
+  const points = (q, list) => (weight(q, list) / total) * 20, fr = (n) => (Math.round(n * 10) / 10).toLocaleString("fr");
+  const note = () => quiz.reduce((n, q) => n + (q.answer === q.bonne ? points(q, quiz) : 0), 0) + written.reduce((n, e) => n + (e.correction ? (e.correction.note / e.correction.sur) * points(e, written) : 0), 0);
   const right = quiz.filter((q) => q.answer === q.bonne).length;
-  const renew = el("button", "Nouvel examen", { className: "main", onclick: () => { localStorage.removeItem(key); exam(box, ids, name).catch(fail); } });
+  const renew = el("button", "Refaire cet examen", { className: "main", onclick: () => { localStorage.removeItem(key); exam(box, set, decks).catch(fail); } });
 
   const head = paper.done
-    ? [el("h3", `Note : ${fr(right * quizPoints + written.reduce((n, e) => n + (e.correction ? (e.correction.note / e.correction.sur) * points : 0), 0))} sur 20`), el("p", `Quiz : ${right} sur ${quiz.length}. Les exercices sont corrigés par une IA : en cas de doute, compare avec ton cours.`, "soft")]
-    : [el("h3", "Examen blanc sur 20"), el("p", `Durée conseillée : ${quiz.length + written.length * 10} minutes, sans le cours. Le quiz vaut 10 points, les exercices 10 points.`, "soft")];
+    ? [el("h3", `Note : ${fr(note())} sur 20`), el("p", `${quiz.length ? `Quiz : ${right} sur ${quiz.length}. ` : ""}Les exercices sont corrigés par une IA : en cas de doute, compare avec ton cours.`, "soft")]
+    : [el("h3", `${set.name}, sur 20`), el("p", `Durée conseillée : ${quiz.length + written.length * 10} minutes, sans le cours.`, "soft")];
   const quizNodes = quiz.map((q, n) => {
     const node = el("fieldset", "", "box");
-    node.append(el("legend", `Question ${n + 1} (${fr(quizPoints)} pt)`), el("p", q.question, "q"));
+    node.append(el("legend", `Question ${n + 1} (${fr(points(q, quiz))} pt)`), el("p", q.question, "q"));
     q.choix.forEach((c, k) => {
       const label = el("label", "", paper.done && k === q.bonne ? "v" : paper.done && k === q.answer ? "f" : "");
       label.append(el("input", "", { type: "radio", name: key + n, checked: q.answer === k, disabled: !!paper.done, onchange: () => { q.answer = k; keep(); } }), " " + c);
@@ -136,7 +189,7 @@ async function exam(box, ids, name) {
   const writtenNodes = written.map((e, n) => {
     const node = el("article"), area = el("textarea", "", { rows: 7, value: e.text ?? "", readOnly: !!paper.done, oninput: () => { e.text = area.value; keep(); } });
     area.setAttribute("aria-label", `Réponse à l'exercice ${n + 1}`);
-    node.append(el("p", `Exercice ${n + 1} (${fr(points)} pts) · ${e.titre}`, "soft"), el("p", e.enonce, "q"), area, el("div", "", "result"));
+    node.append(el("p", `Exercice ${n + 1} (${fr(points(e, written))} pts) · ${e.titre}`, "soft"), el("p", e.enonce, "q"), area, el("div", "", "result"));
     if (e.correction) result(node, e.correction);
     else if (paper.done) $(".result", node).append(el("p", "Pas de réponse. Il fallait dire :"), ...e.attendus.map((a) => el("p", a)));
     return node;
@@ -148,18 +201,19 @@ async function exam(box, ids, name) {
       for (const [n, e] of written.entries()) {
         if (!e.text?.trim() || e.correction) continue;
         hand.textContent = `Correction de l'exercice ${n + 1} sur ${written.length}, une à trois minutes…`;
-        e.correction = await potasse.correct(e.id, e.part, e.index, e.text);
+        e.correction = await potasse.correct(e.id, e.p, e.i, e.text);
         keep();
       }
       const d = new Date().toISOString();
       for (const q of quiz) await potasse.answer(q.id, { t: "q", p: q.p, i: q.i, ok: q.answer === q.bonne, d });
       paper.done = true;
       keep();
+      await potasse.scored(set.id, { note: Math.round(note() * 10) / 10, sur: 20 });
     } catch (x) { fail(x); }
     // Si l'étudiant est passé à un autre cours pendant la correction, la copie corrigée l'attend dans son onglet.
-    if (hand.isConnected) await exam(box, ids, name);
+    if (hand.isConnected) await exam(box, set, decks);
   } });
-  box.replaceChildren(...head, ...quizNodes, ...writtenNodes, paper.done ? renew : hand);
+  box.replaceChildren(back(), ...head, ...quizNodes, ...writtenNodes, paper.done ? renew : hand);
   box.scrollTop = 0;
 }
 
@@ -182,7 +236,6 @@ function exercise(id, e) {
   return node;
 }
 
-let practising = false;
 function bilan(d) {
   const box = $("#bilan");
   if (!d.bilan.some((r) => r.total)) return box.replaceChildren(el("p", "Le bilan apparaîtra après un quiz, des cartes mémoire ou un exercice corrigé, ici ou sur l'iPhone."));
@@ -202,16 +255,14 @@ function bilan(d) {
   const todo = el("div");
   if (missed.length) todo.append(el("h3", "À revoir"), ul);
   if (d.faible) {
-    const b = el("button", "Créer des exercices sur mes points faibles", "main"), wait = el("p", "", "soft");
-    b.onclick = async () => {
-      fail(); b.disabled = practising = true;
-      wait.textContent = "L'IA prépare de nouvelles questions, quelques minutes…";
-      let text = "";
-      try { text = `${await potasse.practice(d.id)} nouvelles questions ajoutées. Elles sont dans les onglets Quiz et Exercices.`; } catch (e) { fail(e); }
-      practising = false;
-      if (current === d.id) { await refresh(); box.prepend(el("p", text)); }
+    const b = el("button", "Créer des exercices sur mes points faibles", "main");
+    b.onclick = () => {
+      fail();
+      potasse.createSet({ scope: d.id, ids: [d.id], kind: "examen", weak: true }).catch(fail);
+      showTab("examen"); playing = false;
+      refresh().catch(fail);
     };
-    todo.append(b, wait);
+    todo.append(b);
   }
   box.replaceChildren(table, todo);
 }
@@ -249,14 +300,6 @@ on("#download", async () => {
 });
 potasse.onDownload((p) => { $("#dl").hidden = false; $("#dl progress").value = p; $("#dl span").textContent = p < 1 ? `${Math.floor(p * 100)} %` : "Vérification…"; });
 potasse.onChange((id, error) => { refresh().then(() => error && fail(error)).catch(fail); });
-for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => {
-  tab = b.dataset.tab;
-  for (const o of document.querySelectorAll("#tabs button")) o.setAttribute("aria-pressed", o === b);
-  for (const id of ["fiche", "maps", "study", "exercises", "exam", "bilan"]) $("#" + id).hidden = id !== (tab === "c" || tab === "q" ? "study" : tab);
-  if (tab === "c" || tab === "q") study(true).catch(fail);
-  if (tab === "exam") exam($("#exam"), [current], current).catch(fail);
-  if (tab === "bilan") refresh().catch(fail); // les réponses données ici viennent d'être enregistrées
-};
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("drag"); });
 addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drag"); fail(); if (!$("#add").disabled) potasse.drop([...e.dataTransfer.files]).then(added).catch(fail); });

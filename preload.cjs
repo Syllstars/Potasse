@@ -4,7 +4,7 @@ const call = (name) => async (...args) => {
   if (error) throw new Error(error);
   return value;
 };
-const names = ["state", "download", "pick", "open", "resume", "stop", "remove", "setFolder", "study", "answer", "readAnswer", "correct", "practice", "openTransfer", "closeTransfer", "exportPhone", "exportPDF"];
+const names = ["state", "download", "pick", "open", "resume", "stop", "remove", "setFolder", "study", "answer", "readAnswer", "correct", "sets", "createSet", "scored", "removeSet", "addAnnale", "removeAnnale", "openTransfer", "closeTransfer", "exportPhone", "exportPDF"];
 contextBridge.exposeInMainWorld("potasse", {
   ...Object.fromEntries(names.map((n) => [n, call(n)])),
   drop: (files) => call("add")([...files].map((f) => webUtils.getPathForFile(f))),

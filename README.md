@@ -5,13 +5,13 @@ Application Windows qui transforme des cours en fiches de révision, sans rien e
 Elle lit les PDF, les diaporamas PowerPoint, les documents Word et LibreOffice, les textes et les images (y compris les pages scannées), et en tire :
 
 - un résumé, les points à retenir, les définitions et une synthèse du cours ;
-- des cartes mentales, des cartes mémoire et des quiz ;
-- des exercices : tu écris ta réponse, l'application la corrige et montre où sont les erreurs ;
+- des cartes mentales et des cartes mémoire ;
+- des quiz et des exercices créés à la demande et gardés pour être refaits : tu écris ta réponse, l'application la corrige et montre où sont les erreurs ;
 - une version pour l'iPhone, qui marche sans connexion, et un PDF à imprimer ;
-- un examen blanc noté sur 20, sur un cours ou sur tout un dossier ;
+- des examens blancs notés sur 20, sur un cours ou sur tout un dossier, avec la possibilité d'importer des annales comme modèle ;
 - un bilan des réponses, et de nouveaux exercices sur les points faibles.
 
-Les cours se rangent dans des dossiers : écris le nom du dossier en haut du cours. Le quiz d'un dossier mélange les questions de tous ses cours.
+Les cours se rangent dans des dossiers : écris le nom du dossier en haut du cours. « Tout le dossier » crée des quiz et des examens sur l'ensemble de ses cours.
 
 ## Installer
 

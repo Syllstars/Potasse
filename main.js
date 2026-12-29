@@ -20,7 +20,6 @@ app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND");
 app.commandLine.appendSwitch("no-proxy-server");
 
 const DATA = app.getPath("userData");
-const DECKS = path.join(DATA, "fiches");
 const MODEL = process.env.EXOPONT_MODEL ?? path.join(DATA, "modele.gguf");
 
 // L'application s'appelait Exopont : reprend ses cours et son IA déjà téléchargée, sans copie (même disque).
@@ -33,25 +32,37 @@ for (const name of ["modele.gguf", "fiches"]) {
     process.exit(1);
   }
 }
-fs.mkdirSync(DECKS, { recursive: true });
+
+// Un dossier de fichiers JSON, un par élément. Écrit à côté puis renomme, pour ne rien perdre si le PC s'éteint au milieu.
+function store(folder) {
+  const dir = path.join(DATA, folder);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = (id) => {
+    if (!/^[\da-f-]{36}$/.test(id)) throw new Error("Élément inconnu.");
+    return path.join(dir, id + ".json");
+  };
+  const read = (id) => JSON.parse(fs.readFileSync(file(id), "utf8"));
+  return {
+    file, read,
+    write: (item) => { fs.writeFileSync(file(item.id) + ".tmp", JSON.stringify(item)); fs.renameSync(file(item.id) + ".tmp", file(item.id)); },
+    // Du plus ancien au plus récent.
+    all: () => fs.readdirSync(dir).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return read(path.parse(f).name); } catch { return []; } }).sort((a, b) => a.date.localeCompare(b.date)),
+    remove: (id) => fs.rmSync(file(id), { force: true }),
+  };
+}
+const { file, read, write, all } = store("fiches");
+// Quiz, exercices et examens créés à la demande : { id, scope, kind, name, date, quiz, exercices, scores }.
+// quiz et exercices désignent des questions rangées dans les fiches : { id: fiche, p: partie, i: numéro, w: poids }.
+const sets = store("sujets");
+const annales = store("annales"); // { id, scope, name, date, text, questions }
 
 let win, ai, downloading, transfer;
 let job; // fiche en préparation : { id, controller }
 const waiting = []; // fiches qui attendent leur tour
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
-const file = (id) => {
-  if (!/^[\da-f-]{36}$/.test(id)) throw new Error("Fiche inconnue.");
-  return path.join(DECKS, id + ".json");
-};
-const read = (id) => JSON.parse(fs.readFileSync(file(id), "utf8"));
-// Écrit à côté puis renomme, pour ne pas perdre la fiche si le PC s'éteint au milieu.
-const write = (deck) => { fs.writeFileSync(file(deck.id) + ".tmp", JSON.stringify(deck)); fs.renameSync(file(deck.id) + ".tmp", file(deck.id)); };
 const summary = ({ id, name, folder = "", date, parts, chunks }) => ({ id, name, folder, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id) });
 const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
-
-// Toutes les fiches, de la plus ancienne à la plus récente.
-const all = () => fs.readdirSync(DECKS).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return read(path.parse(f).name); } catch { return []; } }).sort((a, b) => a.date.localeCompare(b.date));
 
 const engine = () => (ai ??= loadAI(MODEL).catch((e) => { ai = null; throw e; }));
 
@@ -85,6 +96,7 @@ async function next() {
     if (rest.length < start.chunks.length - start.parts.length) write({ ...start, chunks: [...start.chunks.slice(0, start.parts.length), ...rest] });
     const { chunks } = read(id);
     for (let i = start.parts.length; i < chunks.length; i++) {
+      await demand.catch(() => {}); // un quiz demandé passe avant la suite du cours
       const part = await (await engine()).part(chunks[i].text, { signal, tree: chunks[i].tree });
       const deck = read(id); // relu ici : une réponse d'exercice a pu être enregistrée entre-temps
       deck.parts.push({ from: chunks[i].from, to: chunks[i].to, ...part });
@@ -103,6 +115,70 @@ async function next() {
     send("change", id, error);
     next();
   }
+}
+
+let demand = Promise.resolve();
+const creating = []; // créations en cours : { scope, kind, done, total }
+const LABELS = { quiz: "Quiz", exercices: "Exercices", examen: "Examen" };
+
+// Un morceau du cours pris au hasard : moins à lire pour l'IA, et des questions différentes à chaque fois.
+function excerpt(text, max = 3500) {
+  if (text.length <= max) return text;
+  const at = Math.floor(Math.random() * (text.length - max)), line = text.indexOf("\n", at) + 1;
+  const start = line && line < at + max / 3 ? line : at;
+  return text.slice(start, start + max).trim();
+}
+
+// Crée un quiz, des exercices ou un examen sur un ou plusieurs cours. `annale` : sujet à imiter ; `weak` : cible les points faibles.
+function createSet({ scope, ids, kind, annale, weak: focus }) {
+  const task = { scope, kind, done: 0, total: 3 };
+  creating.push(task);
+  send("change");
+  const run = async () => {
+    const awake = powerSaveBlocker.start("prevent-app-suspension");
+    try {
+      const ai = await engine();
+      const decks = ids.map(read);
+      let slots = focus
+        ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed })))
+        : decks.flatMap((d) => d.parts.map((part, p) => ({ id: d.id, p, used: part.quiz.length + part.exercices.length * 3 + Math.random() }))).sort((a, b) => a.used - b.used);
+      if (!slots.length) throw new Error(focus ? "Aucun point faible pour l'instant." : "Attends que la première partie du cours soit prête.");
+      let plan = Array(3).fill({ quiz: { n: 4 }, exercices: { exercise: true }, examen: { n: 3, exercise: true } }[kind]);
+      if (annale) {
+        const source = annales.read(annale);
+        if (!source.questions) { source.questions = await ai.annale(source.text); annales.write(source); }
+        plan = source.questions.map((q) => ({ [q.type === "qcm" ? "n" : "exercise"]: 1, model: q.enonce, w: parseFloat(q.points.replace(",", ".")) || 0 }));
+        // Barème absent ou incomplet : toutes les questions comptent pareil.
+        if (plan.some((q) => !(q.w > 0))) plan.forEach((q) => { q.w = 1; });
+      }
+      task.total = plan.length;
+      const set = { id: randomUUID(), scope, kind, date: new Date().toISOString(), quiz: [], exercices: [], scores: [] };
+      let failure;
+      for (const [k, { w, ...order }] of plan.entries()) {
+        const { id, p, missed } = slots[k % slots.length];
+        try {
+          const { chunks, parts } = read(id);
+          const made = await ai.make(excerpt(chunks[p].text), { ...order, missed, known: parts[p].quiz.map((q) => q.question) });
+          const deck = read(id); // relu ici : une réponse a pu être enregistrée entre-temps
+          for (const list of ["quiz", "exercices"]) for (const item of made[list]) set[list].push({ id, p, i: deck.parts[p][list].push(item) - 1, ...(w && { w }) });
+          write(deck);
+        } catch (e) { console.error(e); failure = e; } // une question ratée n'annule pas les autres
+        task.done = k + 1;
+        send("change");
+      }
+      if (!set.quiz.length && !set.exercices.length) throw failure ?? new Error("L'IA n'a trouvé aucune question. Réessaie.");
+      const label = focus ? "Points faibles" : annale ? `Sujet d'après ${annales.read(annale).name}` : LABELS[kind];
+      const last = Math.max(0, ...sets.all().filter((s) => s.scope === scope && s.label === label).map((s) => s.n));
+      sets.write({ ...set, label, n: last + 1, name: `${label} ${last + 1}` });
+      return set.id;
+    } finally {
+      powerSaveBlocker.stop(awake);
+      creating.splice(creating.indexOf(task), 1);
+      send("change");
+    }
+  };
+  demand = demand.catch(() => {}).then(run);
+  return demand;
 }
 
 async function add(files) {
@@ -173,11 +249,11 @@ const api = {
   stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
   remove: async (id) => {
     const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${read(id).name} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });
-    if (response === 0) { stop(id); fs.rmSync(file(id), { force: true }); }
+    if (response === 0) { stop(id); fs.rmSync(file(id), { force: true }); for (const s of sets.all()) if (s.scope === id) sets.remove(s.id); }
     return response === 0;
   },
   setFolder: (id, folder) => { write({ ...read(id), folder: String(folder).trim().slice(0, 60) }); send("change", id); },
-  study: (ids) => ids.map((id) => { const deck = read(id); return { ...toStudy(deck), answers: deck.resultats ?? [] }; }),
+  study: (ids) => ids.map((id) => { const deck = read(id); return { ...toStudy(deck), parts: deck.parts, answers: deck.resultats ?? [] }; }),
   answer: (id, r) => { const deck = read(id); if (merge(deck, [r])) write(deck); },
   readAnswer: async () => {
     const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters, properties: ["openFile"] });
@@ -192,27 +268,26 @@ const api = {
     write(deck);
     return correction;
   },
-  practice: async (id) => {
-    const { parts, chunks } = read(id);
-    const rows = weak(review(read(id)));
-    if (!rows.length) throw new Error("Aucun point faible pour l'instant.");
-    let count = 0;
-    for (const row of rows) {
-      const { quiz, exercice } = await (await engine()).practice(chunks[row.part].text, row.missed, parts[row.part].quiz);
-      const deck = read(id);
-      deck.parts[row.part].quiz.push(...quiz);
-      deck.parts[row.part].exercices.push(exercice);
-      write(deck);
-      count += quiz.length + 1;
-      send("change", id);
-    }
-    return count;
+  // Quiz, exercices ou examens d'un cours (scope = son id) ou d'un dossier (scope = "dossier Nom"), le plus récent d'abord.
+  sets: (scope, kind) => ({
+    list: sets.all().filter((s) => s.scope === scope && s.kind === kind).reverse(),
+    creating: creating.filter((c) => c.scope === scope && c.kind === kind),
+    annales: kind === "examen" ? annales.all().filter((a) => a.scope === scope).map(({ id, name }) => ({ id, name })) : [],
+  }),
+  createSet,
+  scored: (id, score) => { const set = sets.read(id); set.scores.push({ ...score, d: new Date().toISOString() }); sets.write(set); },
+  removeSet: (id) => sets.remove(id),
+  addAnnale: async (scope) => {
+    const { filePaths } = await dialog.showOpenDialog(win, { filters, properties: ["openFile", "multiSelections"] });
+    for (const f of filePaths) annales.write({ id: randomUUID(), scope, name: path.parse(f).name, date: new Date().toISOString(), text: (await extract(f)).pages.map((p) => p.text).join("\n\n"), questions: null });
   },
+  removeAnnale: (id) => annales.remove(id),
   openTransfer: async (ids) => {
     transfer?.close();
     const decks = ids.map(read).filter((d) => d.parts.length);
+    const scopes = new Set(decks.flatMap((d) => [d.id, d.folder && `dossier ${d.folder}`]));
     const name = decks.length === 1 ? decks[0].name : `${decks.length} cours`;
-    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view)) : "", onResults: importResults });
+    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => s.kind === "quiz" && scopes.has(s.scope))) : "", onResults: importResults });
     return { url: transfer.url, qr: await QRCode.toDataURL(transfer.url, { width: 280, margin: 2 }) };
   },
   closeTransfer: () => { transfer?.close(); transfer = null; },
@@ -241,9 +316,10 @@ async function check() {
       const start = Date.now();
       const extract = "La mitose est la division d'une cellule en deux cellules identiques. Elle comprend quatre phases : la prophase, où les chromosomes se condensent, la métaphase, où ils s'alignent au centre, l'anaphase, où les chromatides se séparent, et la télophase, où deux noyaux se reforment. La méiose, elle, produit quatre cellules différentes à partir d'une seule.";
       const part = await (await engine()).part(extract);
+      const made = await (await engine()).make(extract, { n: 2, exercise: true });
       const correction = await (await engine()).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "La mitose donne quatre cellules différentes.");
-      console.log(JSON.stringify({ secondes: (Date.now() - start) / 1000, titre: part.titre, quiz: part.quiz.length, correction }, null, 1));
-      if (!part.points.length || correction.note !== 0) throw new Error("Réponse de l'IA inattendue.");
+      console.log(JSON.stringify({ secondes: (Date.now() - start) / 1000, titre: part.titre, quiz: made.quiz.length, exercices: made.exercices.length, correction }, null, 1));
+      if (!part.points.length || !made.quiz.length || correction.note !== 0) throw new Error("Réponse de l'IA inattendue.");
     }
     console.log("VERIFICATION OK", llama.cpuMathCores, "coeurs");
     app.exit(0);

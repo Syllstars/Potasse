@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
-import { clean, cleanCorrection, parseLines } from "../lib/ai.js";
+import { clean, cleanQuiz, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
 import { openTransfer } from "../lib/transfer.js";
 import { mapSVG } from "../lib/map.js";
@@ -63,12 +63,12 @@ test("découpe sans rien perdre", () => {
 
 const source = fs.readFileSync(at("cours.md"), "utf8");
 const raw = {
-  titre: "T", definitions: [],
+  titre: "T", definitions: [{ terme: "Tiers état", definition: "98 % de la population" }, { terme: "Dîme", definition: "impôt créé en 1234" }],
   resume: "La Bastille tombe le 14 juillet 1789. Le roi fuit en 1799.",
   points: ["Il y a 28 millions d'habitants.", "Les privilèges sont abolis le 4 août 1791.", "Environ 1200 députés."],
-  cartes: [{ question: "Q ?", reponse: "R" }, { question: "Q ?", reponse: "R" }],
   quiz: [
     { question: "A ?", bonne_reponse: "oui", mauvaises_reponses: ["non", "si", "bof"], explication: "x" },
+    { question: "Toxine ?", bonne_reponse: "La tétrodotoxine", mauvaises_reponses: ["La lidocaïne", "si", "bof"], explication: "C'est la tétrodotoxine, tandis que la lidocaïne bloque aussi ces canaux." },
     { question: "B ?", bonne_reponse: "oui", mauvaises_reponses: ["Oui.", "si", "bof"], explication: "x" },
   ],
 };
@@ -77,9 +77,11 @@ test("retire les chiffres et dates absents du cours", () => {
   const part = clean(raw, source);
   assert.equal(part.resume, "La Bastille tombe le 14 juillet 1789.");
   assert.deepEqual(part.points, ["Il y a 28 millions d'habitants.", "Environ 1200 députés."]);
-  assert.equal(part.cartes.length, 1);
-  assert.equal(part.quiz.length, 1);
-  assert.equal(part.quiz[0].choix[part.quiz[0].bonne], "oui");
+  assert.deepEqual(part.cartes.map((c) => c.question), ["Que veut dire « Tiers état » ?"]);
+  const quiz = cleanQuiz(raw.quiz, source);
+  assert.equal(quiz.length, 1);
+  assert.equal(quiz[0].choix[quiz[0].bonne], "oui");
+  assert.equal(cleanQuiz(raw.quiz, source, quiz).length, 0);
 });
 
 test("la correction ne croit pas l'IA sur parole", () => {
@@ -135,16 +137,8 @@ test("lit la réponse en lignes de l'IA", () => {
 POINT: La pompe échange 3 Na+ contre 2 K+.
 DEF: Osmose | passage de l'eau, avec E = mc2
 DEF: Fick : loi de la diffusion
-CARTE: Quel Km ? 1,5 mM
-QUIZ 1: {"question":"Complet ?","bonne_reponse":"oui","mauvaises_reponses":["bb","cc","dd"],"explication":"ee"}
-EXERCICE: Explique.
-ATTENDU: ceci
-BRANCHE: Passif | diffusion | osmose
-QUIZ 2: {"question":"Coupé ?","bonne`);
+BRANCHE: Passif | diffusion | osmose`);
   assert.equal(raw.resume, "Un résumé.");
   assert.deepEqual(raw.definitions, [{ terme: "Osmose", definition: "passage de l'eau, avec E = mc2" }, { terme: "Fick", definition: "loi de la diffusion" }]);
-  assert.deepEqual(raw.cartes, [{ question: "Quel Km ?", reponse: "1,5 mM" }]);
-  assert.deepEqual(raw.quiz, [{ question: "Complet ?", bonne_reponse: "oui", mauvaises_reponses: ["bb", "cc", "dd"], explication: "ee" }]);
   assert.deepEqual(raw.branches, [{ nom: "Passif", feuilles: ["diffusion", "osmose"] }]);
-  assert.deepEqual(raw.exercice, { enonce: "Explique.", attendus: ["ceci"] });
 });
