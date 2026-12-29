@@ -1,0 +1,21 @@
+# La Révolution française : causes et premières étapes (1787-1791)
+
+## 1. Une monarchie en crise
+À la fin des années 1780, le royaume de France compte environ 28 millions d'habitants. La société d'Ancien Régime est divisée en trois ordres : le clergé (environ 0,5 % de la population), la noblesse (environ 1,5 %) et le tiers état (98 %). Les deux premiers ordres bénéficient de privilèges, c'est-à-dire de droits particuliers comme l'exemption de la taille, le principal impôt direct. Le tiers état regroupe des situations très différentes, du paysan journalier au riche négociant bordelais.
+La crise est d'abord financière. La participation à la guerre d'indépendance américaine (1778-1783) a coûté plus d'un milliard de livres. En 1788, le service de la dette absorbe environ la moitié des dépenses de l'État. Les ministres Calonne puis Loménie de Brienne proposent un impôt payé par tous les propriétaires, mais l'Assemblée des notables, réunie en février 1787, puis les parlements refusent la réforme.
+La crise est aussi économique. La récolte de 1788 est désastreuse et l'hiver 1788-1789 particulièrement rude. Le prix du pain atteint son maximum à Paris le 14 juillet 1789. Un ouvrier peut alors consacrer plus de la moitié de son salaire à l'achat de pain.
+Définition - Privilège : loi particulière accordant un avantage à un ordre, une ville, une province ou un métier.
+
+## 2. Des états généraux à l'Assemblée nationale
+Le 8 août 1788, Louis XVI annonce la convocation des états généraux, qui ne s'étaient pas réunis depuis 1614. Les Français rédigent des cahiers de doléances, dans lesquels ils expriment leurs plaintes et leurs souhaits. Les états généraux s'ouvrent à Versailles le 5 mai 1789 avec environ 1 200 députés, dont la moitié pour le tiers état.
+Un désaccord éclate sur le mode de vote. Le tiers état réclame le vote par tête, un député comptant pour une voix, alors que la tradition impose le vote par ordre, qui donne toujours l'avantage aux deux ordres privilégiés. Le 17 juin 1789, les députés du tiers état se proclament Assemblée nationale. Le 20 juin, trouvant leur salle fermée, ils prêtent le serment du Jeu de paume : ils jurent de ne pas se séparer avant d'avoir donné une Constitution au royaume. Le 9 juillet, l'Assemblée prend le nom d'Assemblée nationale constituante. C'est la fin de la monarchie absolue, car le roi ne détient plus seul la souveraineté.
+
+## 3. L'été 1789
+Le renvoi du ministre Necker, le 11 juillet, provoque l'agitation à Paris. Le 14 juillet 1789, les Parisiens prennent la Bastille, une prison royale où ils cherchent de la poudre. Dans les campagnes se répand la Grande Peur : craignant un complot des nobles, des paysans attaquent des châteaux et brûlent les titres seigneuriaux.
+Pour ramener le calme, l'Assemblée vote l'abolition des privilèges dans la nuit du 4 août 1789. Les droits seigneuriaux pesant sur les personnes sont supprimés, tandis que ceux qui pèsent sur la terre sont déclarés rachetables ; ils ne disparaîtront sans indemnité qu'en 1793. Le 26 août 1789, l'Assemblée adopte la Déclaration des droits de l'homme et du citoyen, composée de 17 articles. Elle affirme la liberté, l'égalité devant la loi, la propriété et la souveraineté de la nation.
+Les 5 et 6 octobre, des Parisiennes marchent sur Versailles pour réclamer du pain et obligent la famille royale à s'installer aux Tuileries.
+
+## 4. La monarchie constitutionnelle
+L'Assemblée réorganise le pays. En 1790, 83 départements remplacent les anciennes provinces. Les biens du clergé, nationalisés le 2 novembre 1789, servent à garantir une nouvelle monnaie de papier, l'assignat. La Constitution civile du clergé, votée le 12 juillet 1790, fait des prêtres des fonctionnaires élus et divise les catholiques entre prêtres jureurs et prêtres réfractaires.
+Le 20 juin 1791, le roi tente de fuir et est arrêté à Varennes. La confiance est rompue. La Constitution du 3 septembre 1791 établit pourtant une monarchie constitutionnelle : le roi conserve le pouvoir exécutif et un droit de veto suspensif, tandis que l'Assemblée législative vote les lois. Le suffrage est censitaire : seuls les citoyens actifs, des hommes de plus de 25 ans payant un impôt égal à au moins trois journées de travail, peuvent voter.
+Définition - Suffrage censitaire : système dans lequel seuls votent ceux qui paient un certain montant d'impôt, le cens.

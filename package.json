@@ -1,0 +1,57 @@
+{
+  "name": "exopont",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "main.js",
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/fra": "^1.0.0",
+    "fflate": "^0.8.4",
+    "node-llama-cpp": "^3.22.5",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Exopont",
+  "private": true,
+  "description": "Transforme des cours en fiches, quiz, cartes mentales et exercices corrigés, sans rien envoyer en ligne.",
+  "author": "Exopont",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --test-force-exit test/test.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "fr.exopont.app",
+    "npmRebuild": false,
+    "files": [
+      "main.js",
+      "preload.cjs",
+      "lib",
+      "ui",
+      "node_modules/**/*",
+      "!node_modules/@node-llama-cpp/*-cuda*/**",
+      "!node_modules/@node-llama-cpp/*-vulkan/**",
+      "!node_modules/@node-llama-cpp/{linux,mac,win-arm64}*/**",
+      "!node_modules/@napi-rs/canvas-linux-*/**",
+      "!node_modules/@tesseract.js-data/fra/4.0.0/**",
+      "!node_modules/node-llama-cpp/llama/**/*.{cpp,h}"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "language": "1036",
+      "artifactName": "Exopont-Installation.${ext}",
+      "deleteAppDataOnUninstall": false
+    },
+    "asar": false
+  }
+}

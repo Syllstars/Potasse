@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Exopont</title>
+<link rel="stylesheet" href="ui.css">
+<aside>
+  <h1>Exopont</h1>
+  <button id="add" class="main">Ajouter un cours</button>
+  <nav id="decks" aria-label="Mes cours"></nav>
+  <p class="soft">Tes documents et tes fiches restent sur ce PC.</p>
+</aside>
+<main>
+  <p id="error" role="alert" hidden></p>
+  <section id="setup" hidden>
+    <h2>Installer l'IA</h2>
+    <p>L'application a besoin de télécharger son IA une seule fois (2,7 Go). Ensuite, elle marche sans Internet.</p>
+    <button id="download" class="main">Télécharger l'IA</button>
+    <p id="dl" hidden><progress max="1"></progress> <span></span></p>
+  </section>
+  <section id="empty" hidden>
+    <h2>Ajoute ton premier cours</h2>
+    <p>Dépose ici un PDF, un diaporama PowerPoint ou un document Word, ou utilise le bouton « Ajouter un cours ».</p>
+  </section>
+  <section id="deck" hidden>
+    <header>
+      <h2 id="name"></h2>
+      <div>
+        <button id="phone">Exporter pour le téléphone</button>
+        <button id="pdf">Exporter en PDF</button>
+        <button id="remove">Supprimer</button>
+      </div>
+    </header>
+    <p id="status" role="status"><progress></progress> <span></span> <button id="toggle"></button></p>
+    <div id="tabs"><button data-tab="fiche" aria-pressed="true">Fiche, cartes et quiz</button><button data-tab="exercises" aria-pressed="false">Exercices corrigés</button></div>
+    <iframe id="fiche" sandbox="allow-same-origin" title="Fiche de révision"></iframe>
+    <div id="exercises" hidden></div>
+  </section>
+</main>
+<template id="exercise">
+  <article>
+    <p class="soft"></p>
+    <h3></h3>
+    <textarea rows="6" aria-label="Ta réponse" placeholder="Écris ta réponse ici"></textarea>
+    <p><button class="main correct">Corriger ma réponse</button> <button class="import">Importer ma réponse (Word, PDF…)</button> <span class="soft wait" role="status"></span></p>
+    <div class="result"></div>
+  </article>
+</template>
+<script src="ui.js"></script>
+</html>
