@@ -7,7 +7,8 @@ Elle lit les PDF, les diaporamas PowerPoint, les documents Word et LibreOffice, 
 - un résumé, les points à retenir, les définitions et une synthèse du cours ;
 - des cartes mentales, des cartes mémoire et des quiz ;
 - des exercices : tu écris ta réponse, l'application la corrige et montre où sont les erreurs ;
-- un fichier à copier sur le téléphone pour réviser sans connexion, ou un PDF.
+- une version pour l'iPhone, qui marche sans connexion, et un PDF à imprimer ;
+- un bilan des réponses, et de nouveaux exercices sur les points faibles.
 
 ## Installer
 
@@ -17,9 +18,17 @@ Elle lit les PDF, les diaporamas PowerPoint, les documents Word et LibreOffice, 
 
 Il faut Windows 10 ou 11 en 64 bits, 8 Go de mémoire et 4 Go libres sur le disque.
 
-## Réviser sur le téléphone
+## Réviser sur l'iPhone
 
-Clique sur « Exporter pour le téléphone », puis copie le fichier sur le téléphone avec un câble USB et ouvre-le. Il contient tout et n'a pas besoin de connexion. S'il s'affiche mal, utilise l'export PDF.
+Une seule fois : ouvre [cette page](https://syllstars.github.io/exopont/) dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Elle ne contient aucun cours.
+
+Pour chaque cours, avec l'iPhone sur le même Wi-Fi que le PC :
+
+1. Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le QR code avec l'appareil photo.
+2. Touche « Copier le cours », ouvre Exopont depuis son icône, puis « Ajouter un cours » et « Coller le cours ».
+3. Après les révisions, touche « Copier mon bilan » dans Exopont, scanne de nouveau le QR code et colle le bilan sur la page. Le PC corrige les exercices écrits et propose de nouvelles questions sur les points faibles.
+
+Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne vont jamais sur Internet.
 
 ## À savoir
 
