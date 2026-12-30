@@ -259,6 +259,7 @@ test("relit les questions : lettre lue après le calcul, doute gardé comme dout
   const out = "1. A et B sont cités => **B**\n2. 4 ATP × 3 = 12 => A, C\n3. Rien dans l'extrait => ?";
   assert.deepEqual(readAnswers(out, 3).reponses.map((r) => r.lettres), ["B", "AC", "?"]);
   assert.throws(() => readAnswers(out, 4), /question 4/);
+  assert.throws(() => readAnswers("1. C =>\n2. A =>", 2), /question 1/); // déjà arrivé : lettre sans raisonnement, puis rien
   const vf = (bonne) => ({ question: bonne ? "Fausse." : "Juste.", choix: ["Vrai", "Faux"], bonne, explication: "Juste." });
   const erreur = { genre: "erreur", question: "Fausse.", choix: ["x", "y"], bonne: 1, explication: "Juste." };
   assert.deepEqual(toCheck([vf(0), vf(1), erreur]).map((q) => `${q.question} ${q.bonne}`), ["Vrai ou faux : Juste. 0", "Vrai ou faux : Juste. 0", "Vrai ou faux : Fausse. 1", "Vrai ou faux : Juste. 0"]);
