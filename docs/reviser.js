@@ -18,10 +18,14 @@ function questions(decks, t) {
       if (LISTS[t] === "quiz" && typeOf(item) !== t) return [];
       const a = last.get(`${saved(t)}${p}/${i}`);
       if (item.retire || a?.non) return []; // signalée comme fausse, ici ou sur l'autre appareil
-      return { ...item, t, id, p, i, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
+      return { ...item, t, id, p, i, lieu: part.lieu, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
     }));
   }).sort((a, b) => a.rank - b.rank || a.mix - b.mix);
 }
+
+// « 3 déjà créés · 12 questions », ou qu'il n'y a encore rien.
+const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+const inStock = (sets, n, word, hint) => (sets || n ? [sets && `${sets} déjà créé${sets > 1 ? "s" : ""}`, plural(n, word)].filter(Boolean).join(" · ") : `Aucun pour l'instant. ${hint}`);
 
 // Les questions d'un quiz créé à la demande, dans son ordre. Celles d'un cours supprimé disparaissent.
 function pick(decks, t, refs) {
@@ -59,6 +63,32 @@ function report(item, record, done) {
     record(item.id, { t: saved(item.t), p: item.p, i: item.i, non: true, d: new Date().toISOString() });
     done();
   } });
+}
+
+// Le passage du cours d'où vient la question : on comprend sans quitter l'entraînement.
+function why({ extrait, lieu }) {
+  if (!extrait) return [];
+  const node = el("div", "", "why");
+  node.append(el("b", lieu ? `Dans ton cours, ${lieu}` : "Dans ton cours"), el("p", `«\u00a0${extrait}\u00a0»`));
+  return [node];
+}
+
+// Écrit les résultats sur les cartes mentales : au centre toute la partie, sur chaque idée les questions qui y sont reliées.
+// La dernière réponse à chaque question compte, comme dans le bilan. Une idée sans réponse n'a pas de pastille.
+function withScores(html, { parts, answers }) {
+  const last = lastByKey(answers);
+  return html.replace(/(<g data-b="(\d+)\/(\d*)"[^>]*>)<\/g>/g, (none, open, p, b) => {
+    let good = 0, all = 0;
+    for (const [t, key] of [["q", "quiz"], ["c", "cartes"], ["e", "exercices"]]) parts[p]?.[key].forEach((x, i) => {
+      const a = last.get(`${t}${p}/${i}`), ok = t !== "e" ? a?.ok : x.correction ? x.correction.note >= x.correction.sur * 0.8 : undefined;
+      if (x.retire || a?.non || ok === undefined || (b && x.idee !== +b)) return;
+      all++;
+      if (ok) good++;
+    });
+    if (!all) return none;
+    const [sign, color] = good / all >= 0.8 ? ["✓", "#1b6e3c"] : good / all >= 0.5 ? ["~", "#8a5a00"] : ["✗", "#a8322a"], text = `${sign} ${good}/${all}`, w = text.length * 7 + 12;
+    return `${open}<rect x="${-w / 2}" y="-9" width="${w}" height="18" rx="9" fill="${color}" stroke="#fff" stroke-width="1.5"/><text y="4.5" font-size="12" font-weight="700" fill="#fff">${text}</text></g>`;
+  });
 }
 
 const plain = (s) => s.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9α-ω]+/g, " ").trim();
@@ -146,7 +176,7 @@ function revise(box, items, record, again, end) {
       field.disabled = true;
       field.className = ok ? "v" : "f";
       const go = el("button", at + 1 < queue.length ? "Suivant" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      form.replaceWith(field, say(title ?? (ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait."), text + (!ok && first ? " Cette question reviendra à la fin." : "")), go, report(item, record, drop));
+      form.replaceWith(field, say(title ?? (ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait."), text + (!ok && first ? " Cette question reviendra à la fin." : "")), ...why(item), go, report(item, record, drop));
       go.focus();
       go.scrollIntoView({ block: "nearest" });
     };
@@ -201,7 +231,7 @@ function revise(box, items, record, again, end) {
       buttons[item.bonne].classList.add("v");
       if (!ok) buttons[k].classList.add("f");
       const go = el("button", at + 1 < queue.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), go, report(item, record, drop));
+      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), ...why(item), go, report(item, record, drop));
       go.scrollIntoView({ block: "nearest" });
     } }); b.append(...((item.t === "v") ? [] : [el("b", "ABCDEF"[k])]), el("span", c)); return b; });
     if ((item.t === "v")) { const two = el("div", "", "two"); two.append(...buttons); box.append(two); } else box.append(...buttons);

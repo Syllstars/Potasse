@@ -9,7 +9,7 @@ import { withOCR, readImage } from "./lib/ocr.js";
 import QRCode from "qrcode";
 import { readResults, merge, review, weak } from "./lib/bilan.js";
 import { openTransfer, allowPhone, firewallStatus } from "./lib/transfer.js";
-import { toHTML, toPhone, toStudy } from "./lib/export.js";
+import { linked, toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download, MODELS } from "./lib/model.js";
 import { newer } from "./lib/update.js";
 import { pack, unpack, restore } from "./lib/backup.js";
@@ -400,7 +400,7 @@ const api = {
     for (const box of [sets, annales]) for (const item of box.all()) if (item.scope === `dossier ${name}`) box.remove(item.id);
   },
   bilan: (ids) => ids.map((id) => { const deck = read(id), rows = review(deck); return { name: title(deck), rows, faible: weak(rows).length > 0 }; }),
-  study: (ids) => ids.map((id) => { const deck = read(id); return { ...toStudy(view(deck)), parts: deck.parts, answers: deck.resultats ?? [] }; }),
+  study: (ids) => ids.map((id) => { const deck = read(id); return { ...toStudy(view(deck)), parts: linked(deck), answers: deck.resultats ?? [] }; }),
   answer: (id, r) => { const deck = read(id); if (merge(deck, [r])) write(deck); },
   readAnswer: async () => {
     const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters, properties: ["openFile"] });
@@ -418,6 +418,7 @@ const api = {
   // Quiz, exercices ou examens d'un cours (scope = son id) ou d'un dossier (scope = "dossier Nom"), le plus récent d'abord.
   sets: (scope, kind) => ({
     list: sets.all().filter((s) => s.scope === scope && s.kind === kind).reverse(),
+    inside: sets.all().filter((s) => s.kind === kind && all().some((d) => d.id === s.scope && d.folder && `dossier ${d.folder}` === scope)).reverse(), // créés sur un document du dossier
     creating: creating.filter((c) => c.scope === scope && c.kind === kind),
     annales: kind === "examen" ? annales.all().filter((a) => a.scope === scope).map(({ id, name }) => ({ id, name })) : [],
   }),

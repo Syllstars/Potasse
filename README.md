@@ -5,9 +5,9 @@ Application Windows qui transforme des cours en fiches de révision, sans rien e
 Elle lit les PDF, les diaporamas PowerPoint, les documents Word et LibreOffice, les textes et les images (y compris les pages scannées), et en tire :
 
 - un résumé, les points à retenir, les définitions et une synthèse du cours ;
-- des cartes mentales et des cartes mémoire ;
+- des cartes mentales en fleur, avec sur chaque idée le nombre de tes bonnes réponses, et des cartes mémoire ;
 - une révision du jour : dix questions mélangées, d'abord celles qui ont été ratées ;
-- des quiz, des vrai ou faux, des phrases où trouver l'erreur et des exercices créés à la demande et gardés pour être refaits : tu écris ta réponse, l'application la corrige et montre où sont les erreurs ;
+- des quiz, des vrai ou faux, des phrases où trouver l'erreur et des exercices créés à la demande et gardés pour être refaits : tu écris ta réponse, l'application la corrige et montre où sont les erreurs ; après chaque réponse, juste ou fausse, le passage du cours s'affiche dessous ;
 - une version pour l'iPhone, qui marche sans connexion, et un PDF à imprimer ;
 - des examens blancs notés sur 20, sur un cours ou sur tout un dossier, avec la possibilité d'importer des annales comme modèle ;
 - un bilan des réponses, et de nouveaux exercices sur les points faibles.

@@ -31,3 +31,4 @@ input.v{background:var(--okbg)!important;border-color:var(--ok)!important}input.
 .new{display:inline-block;margin-top:4px;background:var(--accent);color:var(--onaccent);border-radius:99px;padding:1px 9px;font-size:.8rem;font-weight:700}
 #already button{text-align:center}
 .report{border:0;background:none;color:var(--soft);font-size:.88rem;font-weight:400;text-align:center;text-decoration:underline;min-height:0}.words span{padding:3px 2px;font-weight:600}
+.why{border-left:4px solid var(--accent);padding:4px 0 4px 14px;margin:12px 0;font-size:.95rem}.why p{margin:4px 0 0}

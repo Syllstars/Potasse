@@ -19,8 +19,9 @@ import encodeQR from "../docs/qr/index.js";
 import decodeQR from "../docs/qr/decode.js";
 import { mapSVG } from "../lib/map.js";
 import { treeSVG } from "./arbre.js";
+import { finder, linker } from "../lib/passage.js";
 import { withOCR, readImage } from "../lib/ocr.js";
-import { toHTML, toPhone } from "../lib/export.js";
+import { linked, toHTML, toPhone } from "../lib/export.js";
 import { title } from "../lib/title.js";
 
 const at = (f) => new URL(f, import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
@@ -59,15 +60,31 @@ test("relit une carte mentale depuis l'image", async () => {
   assert.deepEqual(read.tree, tree);
 });
 
-test("dessine la carte en fleur : tout le texte, et aucun pétale sur un autre", () => {
+test("dessine la carte en fleur : tout le texte, et aucune bulle sur une autre", () => {
   const leaf = (nom) => ({ nom, enfants: [] });
-  for (const n of [1, 2, 7, 20]) for (const narrow of [false, true]) {
-    const svg = mapSVG({ nom: "Cœur", enfants: Array.from({ length: n }, (_, i) => ({ nom: `Branche${i}`, enfants: [leaf("détail"), { nom: "suite", enfants: [leaf("a<b")] }] })) }, { narrow });
-    assert.equal((svg.match(/<path/g) ?? []).length, n);
+  for (const n of [0, 1, 2, 7, 15]) for (const narrow of [false, true]) {
+    const svg = mapSVG({ nom: "Cœur", enfants: Array.from({ length: n }, (_, i) => ({ nom: `Branche ${i}`, enfants: [leaf("détail"), { nom: "suite", enfants: [leaf("a<b")] }] })) }, { narrow });
+    const boxes = [...svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+    assert.equal(boxes.length, 4 * n);
     assert.equal((svg.match(/a&#60;b/g) ?? []).length, n);
-    const at = [...svg.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)" font-weight="700">Branche/g)].map((m) => [+m[1], +m[2]]);
-    at.forEach(([x, y], i) => at.slice(i + 1).forEach(([u, v]) => assert.ok(Math.abs(x - u) > 60 || Math.abs(y - v) > 60, `${n} pétales : deux se recouvrent`)));
+    boxes.forEach(([x, y, w, h], i) => boxes.slice(i + 1).forEach(([u, v, r, t]) => assert.ok(x + w <= u || u + r <= x || y + h <= v || v + t <= y, `${n} idées : deux bulles se recouvrent`)));
   }
+});
+
+test("retrouve le passage du cours et l'idée de la carte, ou rien", () => {
+  const cours = "La mitose est une division cellulaire. Elle produit deux cellules filles identiques à la cellule\nmère. La méiose produit quatre cellules haploïdes, les gamètes.\nLe fuseau mitotique sépare les chromatides pendant l'anaphase.";
+  const find = finder(cours);
+  assert.match(find("Que produit la mitose ?", "Deux cellules identiques"), /deux cellules filles identiques à la cellule mère/);
+  assert.match(find("Quel élément sépare les chromatides ?", "Le fuseau mitotique"), /anaphase/);
+  assert.equal(find("Quelle est la capitale de la France ?", "Paris"), "");
+  assert.equal(finder("")("Mitose"), "");
+  const link = linker({ nom: "Divisions", enfants: [{ nom: "Mitose", enfants: [{ nom: "deux cellules identiques", enfants: [] }] }, { nom: "Méiose", enfants: [{ nom: "gamètes haploïdes", enfants: [] }] }] });
+  assert.equal(link("Que produit la méiose ?", "Des gamètes"), 1);
+  assert.equal(link("Mitose et méiose sont des divisions."), null); // pas net : aucune bulle
+  const q = (question) => ({ question, choix: ["a", "b", "c", "d"], bonne: 0, explication: "" });
+  const [part] = linked({ unit: "page", chunks: [{ text: cours }], parts: [{ from: 2, to: 3, carte: null, cartes: [], exercices: [], quiz: [q("Pendant l'anaphase, que sépare le fuseau mitotique ?")] }] });
+  assert.equal(part.lieu, "pages 2 à 3");
+  assert.match(part.quiz[0].extrait, /chromatides/);
 });
 
 test("découpe sans rien perdre", () => {

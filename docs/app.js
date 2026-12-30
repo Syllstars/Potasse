@@ -1,5 +1,5 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
-const VERSION = "0.10.0"; // la même que dans sw.js
+const VERSION = "0.11.0"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -239,7 +239,7 @@ function open(id, tab = "fiche") {
     if (key === tab) b.setAttribute("aria-current", "page");
     return b;
   }));
-  if (tab !== "train") { main.className = "frame"; return page(deck[tab], TABS[tab]); }
+  if (tab !== "train") { main.className = "frame"; return page(tab === "schemas" ? withScores(deck[tab], load1(id)) : deck[tab], TABS[tab]); }
   const up = () => open(id, "train"), forget = el("button", "Supprimer ce cours du téléphone", { className: "button", onclick: () => {
     if (!forget.dataset.sure) { forget.dataset.sure = 1; forget.textContent = "Toucher encore pour supprimer le cours et ses réponses"; return; }
     shelf.delete(id);
@@ -248,8 +248,7 @@ function open(id, tab = "fiche") {
     save("cours", courses().filter((c) => c.id !== id));
     home();
   } });
-  main.replaceChildren(...training(id, [id], up, deck.name),
-    row("Exercices", "Écris ici, le PC corrige", () => { top("Exercices", up, deck.name); exercises(deck); }), forget);
+  main.replaceChildren(...training(id, [id], up, deck.name), forget);
 }
 
 function row(title, note, onclick) {
@@ -260,19 +259,24 @@ function row(title, note, onclick) {
 
 // Ce qui se fait sur un cours (scope : son id) ou sur un dossier entier (scope : "dossier Nom").
 const PRACTICE = {
-  jour: ["Révision du jour", "10 questions, d'abord ce que tu as raté"], c: ["Cartes mémoire", "Écris le mot qui va avec la définition"], q: ["Quiz", "Des questions à choix"],
-  v: ["Vrai ou faux", "Repère les phrases fausses"], x: ["Trouver l'erreur", "Corrige le mot faux d'une phrase"],
+  jour: ["Révision du jour", "10 questions, d'abord ce que tu as raté"], c: ["Cartes mémoire", "Écris le mot qui va avec la définition"], q: ["Quiz", "Crée-les sur le PC.", "question"],
+  v: ["Vrai ou faux", "Crée-les sur le PC.", "phrase"], x: ["Trouver l'erreur", "Crée-les sur le PC.", "phrase"],
 };
 function training(scope, ids, up, name) {
   const decks = () => ids.map(load1);
   const get = { c: () => questions(decks(), "c").slice(0, ids.length > 1 ? 20 : undefined), jour: () => daily(decks()) };
-  return Object.entries(PRACTICE).map(([key, [title, note]]) => mark(row(title, key === "jour" && doneToday(scope) ? "Faite aujourd'hui, bravo !" : note, () => {
+  const now = decks(), stock = (key, hint, word) => inStock(setsOf(scope, now, key).length, questions(now, key).length, word, hint);
+  return Object.entries(PRACTICE).map(([key, [title, note, word]]) => mark(row(title, key === "jour" && doneToday(scope) ? "Faite aujourd'hui, bravo !" : word ? stock(key, note, word) : note, () => {
     top(title, up, name);
     if (!get[key]) return quizzes(scope, decks(), key);
     const start = () => revise(main, get[key](), record, start, () => key === "jour" && markToday(scope));
     start();
-  }), fresh((s) => s.scope === scope && setType(s) === key)));
+  }), fresh((s) => inScope(s, scope, ids) && setType(s) === key))).concat(
+    row("Exercices", inStock(0, questions(now, "e").length, "exercice", "Crée-les sur le PC."), () => { top("Exercices", up, name); exercises(decks()); }));
 }
+// Sur un dossier, les quiz créés sur un de ses documents comptent aussi.
+const inScope = (s, scope, ids) => s.scope === scope || ids.includes(s.scope);
+const setsOf = (scope, decks, t) => load("sujets", []).filter((s) => inScope(s, scope, decks.map((d) => d.id)) && setType(s) === t && pick(decks, t, s.quiz).length);
 const setType = (s) => ({ vraifaux: "v", erreur: "x" }[s.kind] ?? "q");
 
 function page(html, title) {
@@ -286,11 +290,11 @@ function quizzes(scope, decks, t) {
   const start = (get) => () => { const items = get(); revise(main, items, record, start(get)); };
   const fresh = () => decks.map(({ id }) => load1(id));
   const every = questions(decks, t);
-  const rows = load("sujets", []).filter((s) => s.scope === scope && setType(s) === t).map((s) => ({ id: s.id, name: s.name, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) })).filter((s) => s.n);
+  const rows = setsOf(scope, decks, t).map((s) => ({ id: s.id, name: s.name, from: s.scope === scope ? "" : ` · ${decks.find((d) => d.id === s.scope).name}`, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) }));
   if (every.length) rows.push({ name: t === "q" ? "Toutes les questions" : "Toutes les phrases", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
-  main.replaceChildren(...rows.map(({ id, name, n, get }) => {
+  main.replaceChildren(...rows.map(({ id, name, n, get, from = "" }) => {
     const b = el("button", name, { onclick: () => { opened(id); start(get)(); } });
-    b.append(el("small", `${n} ${t === "q" ? "question" : "phrase"}${n > 1 ? "s" : ""}`));
+    b.append(el("small", plural(n, t === "q" ? "question" : "phrase") + from));
     return mark(b, isNew(id));
   }));
   if (!rows.length) main.append(el("p", `Rien ici pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.`, "box"));
@@ -319,11 +323,10 @@ function askName(folder) {
 }
 $("cancel-name").onclick = () => $("rename").close();
 
-function exercises(deck) {
-  const last = lastByKey(answers(deck.id));
+function exercises(decks) {
   main.replaceChildren(el("p", "Écris tes réponses ici. L'IA du PC les corrige quand tu lui envoies ton bilan.", { className: "soft" }));
-  if (!deck.parts.some((part) => part.exercices.length)) main.append(el("p", "Aucun exercice pour l'instant. Crée-les sur le PC, puis renvoie le cours vers l'iPhone.", "box"));
-  deck.parts.forEach((part, p) => part.exercices.forEach((x, i) => {
+  if (!questions(decks, "e").length) main.append(el("p", "Aucun exercice pour l'instant. Crée-les sur le PC, puis renvoie le cours vers l'iPhone.", "box"));
+  for (const deck of decks) { const last = lastByKey(deck.answers); deck.parts.forEach((part, p) => part.exercices.forEach((x, i) => {
     if (x.retire || last.get(`e${p}/${i}`)?.non) return;
     const box = el("div", "", { className: "box" });
     const area = el("textarea", "", { rows: 5, value: last.get(`e${p}/${i}`)?.texte ?? "" });
@@ -332,11 +335,11 @@ function exercises(deck) {
     box.append(el("small", part.titre), el("p", x.enonce, { className: "q" }), area, el("button", "Voir ce qu'il fallait dire", { onclick: (e) => {
       const ul = el("ul");
       ul.append(...x.attendus.map((a) => el("li", a)));
-      e.target.replaceWith(ul);
+      e.target.replaceWith(ul, ...why({ ...x, lieu: part.lieu }));
     } }));
     box.append(report({ ...x, t: "e", id: deck.id, p, i }, record, () => box.remove()));
     main.append(box);
-  }));
+  })); }
 }
 
 // Déjà sur le téléphone : dit ce qui est nouveau avant de l'ajouter.

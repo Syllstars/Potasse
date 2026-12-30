@@ -128,13 +128,15 @@ async function read(d, at) {
   $("#toggle").onclick = run(() => potasse[d.running || d.waiting ? "stop" : "resume"](d.id));
   const { html, maps } = await potasse.open(d.id);
   // Ne recharge que si le contenu a changé, pour garder l'endroit où on lisait.
+  const [study] = await potasse.study([d.id]), scored = framed(withScores(maps, study));
+  if (at === turn && maps && $("#maps").srcdoc !== scored) $("#maps").srcdoc = scored; // les résultats changent plus souvent que le cours
   const version = d.id + html.length;
   if (at !== turn || version === shown) return;
   const frame = $("#fiche"), top = shown?.startsWith(d.id) ? frame.contentWindow.scrollY : 0;
   shown = version;
   frame.onload = () => frame.contentWindow.scrollTo(0, top);
   const wait = "<style>:root{color-scheme:light dark}</style><p style='font:16px system-ui;padding:20px'>La première partie arrive…";
-  $("#maps").srcdoc = framed(maps) || wait;
+  if (!maps) $("#maps").srcdoc = wait;
   frame.srcdoc = framed(html) || wait;
 }
 
@@ -157,15 +159,17 @@ async function home() {
 async function actions() {
   const { scope } = place();
   const [quiz, vraifaux, erreur, exercices, examen] = await Promise.all(["quiz", "vraifaux", "erreur", "exercices", "examen"].map((k) => potasse.sets(scope, k)));
-  const note = ({ list, creating }, none) => {
+  const study = await potasse.study(place().ids);
+  const note = ({ list, inside, creating }, none, t, word) => {
     if (creating.length) return "Création en cours";
     const last = list.find((s) => s.scores.length)?.scores.at(-1);
-    return list.length ? `${list.length} déjà créé${list.length > 1 ? "s" : ""}${last ? `, dernier résultat ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}` : none;
+    const all = list.length + inside.length;
+    return inStock(t ? all : 0, t ? questions(study, t).length : all, word, none) + (last ? ` · dernier résultat ${last.note.toLocaleString("fr")} sur ${last.sur}` : "");
   };
   const open = (name, text) => mark(row(name, TITLES[name], text, () => go({ screen: name })), news.filter((s) => s.scope === scope && s.kind === name).length);
   const cols = el("div", "", "cols"), train = el("section"), test = el("section");
-  train.append(el("h3", "S'entraîner"), open("jour", doneToday(scope) ? "Faite aujourd'hui, bravo !" : "10 questions, d'abord ce que tu as raté"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix")), open("vraifaux", note(vraifaux, "Repère les phrases fausses")), open("erreur", note(erreur, "Corrige le mot faux d'une phrase")), open("exercices", note(exercices, "Tu écris, Potasse corrige")));
-  test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
+  train.append(el("h3", "S'entraîner"), open("jour", doneToday(scope) ? "Faite aujourd'hui, bravo !" : "10 questions, d'abord ce que tu as raté"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix.", "q", "question")), open("vraifaux", note(vraifaux, "Repère les phrases fausses.", "v", "phrase")), open("erreur", note(erreur, "Corrige le mot faux d'une phrase.", "x", "phrase")), open("exercices", note(exercices, "Tu écris, Potasse corrige.", "e", "exercice")));
+  test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales.", "", "examen")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
   cols.append(train, test);
   return cols;
 }
@@ -199,7 +203,8 @@ const NOUN = { quiz: "quiz", vraifaux: "vrai ou faux", erreur: "exercice de ce g
 // Ce qui a déjà été créé, à refaire, et de quoi en créer un nouveau.
 async function library(kind) {
   const { scope, ids } = place(), t = { quiz: "q", vraifaux: "v", erreur: "x", exercices: "e" }[kind];
-  const [{ list, creating, annales }, all] = await Promise.all([potasse.sets(scope, kind), potasse.study(ids)]);
+  const [{ list: own, inside, creating, annales }, all] = await Promise.all([potasse.sets(scope, kind), potasse.study(ids)]);
+  const list = [...own, ...inside], from = (set) => (set.scope === scope ? "" : ` · ${all.find((d) => d.id === set.scope).name}`);
   const create = (options) => run(() => { potasse.createSet({ scope, ids, kind, ...options }).catch(fail); });
   const line = (title, note, onclick, remove) => {
     const open = el("button", title, { onclick: run(onclick) });
@@ -227,7 +232,7 @@ async function library(kind) {
   for (const set of list) {
     const last = set.scores.at(-1), n = set.quiz.length + set.exercices.length;
     const draft = kind === "examen" && localStorage.getItem("examen " + set.id);
-    nodes.push(line(set.name, `${new Date(set.date).toLocaleDateString("fr")} · ${many(n, "question")}${last ? ` · dernier résultat : ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}${draft && !JSON.parse(draft).done ? " · copie commencée" : ""}`, openSet(set), () => { localStorage.removeItem("examen " + set.id); return potasse.removeSet(set.id); }));
+    nodes.push(line(set.name, `${new Date(set.date).toLocaleDateString("fr")} · ${many(n, "question")}${from(set)}${last ? ` · dernier résultat : ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}${draft && !JSON.parse(draft).done ? " · copie commencée" : ""}`, openSet(set), () => { localStorage.removeItem("examen " + set.id); return potasse.removeSet(set.id); }));
     if (set.neuf) mark(nodes.at(-1).firstChild, true);
   }
   if (kind === "examen") {
@@ -300,15 +305,15 @@ async function exam(box, set, decks) {
       label.append(el("input", "", { type: "radio", name: key + n, checked: q.answer === k, disabled: !!paper.done, onchange: () => { q.answer = k; keep(); } }), " " + c);
       node.append(label);
     });
-    if (paper.done) node.append(el("p", `${q.answer === q.bonne ? "Juste." : q.answer === undefined ? "Pas de réponse." : "Faux."} ${q.explication}`));
+    if (paper.done) node.append(el("p", `${q.answer === q.bonne ? "Juste." : q.answer === undefined ? "Pas de réponse." : "Faux."} ${q.explication}`), ...why(q));
     return node;
   });
   const writtenNodes = written.map((e, n) => {
     const node = el("article"), area = el("textarea", "", { rows: 7, value: e.text ?? "", readOnly: !!paper.done, oninput: () => { e.text = area.value; keep(); } });
     area.setAttribute("aria-label", `Réponse à l'exercice ${n + 1}`);
     node.append(el("p", `Exercice ${n + 1} (${fr(points(e, written))} pts) · ${e.titre}`, "soft"), el("p", e.enonce, "q"), area, el("div", "", "result"));
-    if (e.correction) result(node, e.correction);
-    else if (paper.done) $(".result", node).append(el("p", "Pas de réponse. Il fallait dire :"), ...e.attendus.map((a) => el("p", a)));
+    if (e.correction) result(node, e.correction, e);
+    else if (paper.done) $(".result", node).append(el("p", "Pas de réponse. Il fallait dire :"), ...e.attendus.map((a) => el("p", a)), ...why(e));
     return node;
   });
   const hand = el("button", "Rendre ma copie", { className: "main", onclick: async () => {
@@ -340,13 +345,13 @@ function exercise(id, e) {
   $(".soft", node).textContent = e.titre;
   $("h3", node).textContent = e.enonce;
   area.value = e.reponse ?? "";
-  if (e.correction) result(node, e.correction);
+  if (e.correction) result(node, e.correction, e);
   $(".import", node).onclick = async () => { fail(); try { area.value = (await potasse.readAnswer()) ?? area.value; } catch (x) { fail(x); } };
   button.onclick = async () => {
     fail();
     button.disabled = true;
     wait.textContent = "Correction en cours, une à trois minutes…";
-    try { result(node, await potasse.correct(id, e.part, e.index, area.value)); } catch (x) { fail(x); }
+    try { result(node, await potasse.correct(id, e.part, e.index, area.value), e); } catch (x) { fail(x); }
     button.disabled = false;
     wait.textContent = "";
   };
@@ -355,7 +360,7 @@ function exercise(id, e) {
 }
 
 const LABELS = { juste: "Juste", incomplet: "Incomplet", faux: "Erreur", absent: "Oublié" };
-function result(node, { lignes, note, sur, conseil }) {
+function result(node, { lignes, note, sur, conseil }, item) {
   const ul = el("ul");
   for (const l of lignes) {
     const li = el("li", "", l.verdict);
@@ -367,7 +372,7 @@ function result(node, { lignes, note, sur, conseil }) {
     if (l.verdict !== "juste") li.append(el("p", `Attendu : ${l.attendu}`));
     ul.append(li);
   }
-  $(".result", node).replaceChildren(el("h3", `${note.toLocaleString("fr")} sur ${sur}`), ul, el("p", conseil), el("p", "Correction faite par une IA : en cas de doute, compare avec ton cours.", "soft"));
+  $(".result", node).replaceChildren(el("h3", `${note.toLocaleString("fr")} sur ${sur}`), ul, el("p", conseil), ...why(item), el("p", "Correction faite par une IA : en cas de doute, compare avec ton cours.", "soft"));
 }
 
 // Demande un nom, ou un choix parmi `choices`. Renvoie null si on annule.
