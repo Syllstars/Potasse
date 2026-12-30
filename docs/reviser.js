@@ -99,6 +99,25 @@ function streakBox(decks) {
   return box;
 }
 
+// Entraînements reçus ou créés depuis au moins trois jours, et jamais commencés. `sets` : { id, since, refs: questions, fait }.
+const ignored = () => { try { return JSON.parse(localStorage.getItem("ignores")) ?? []; } catch { return []; } };
+function late(sets, decks, now = Date.now()) {
+  const done = new Map(decks.map((d) => [d.id, lastByKey(d.answers)])), skip = ignored();
+  return sets.filter((s) => !s.fait && !skip.includes(s.id) && now - Date.parse(s.since) >= 3 * 864e5
+    && s.refs.some((r) => done.has(r.id)) && !s.refs.some(({ id, p, i }) => ["q", "e"].some((t) => done.get(id)?.has(`${t}${p}/${i}`))))
+    .sort((a, b) => a.since.localeCompare(b.since));
+}
+// Le message à l'ouverture, avec les plus anciens d'abord. `where` : le cours ou le dossier ; `redo` : réaffiche l'écran.
+function lateBox(list, where, open, redo, now = Date.now()) {
+  const box = el("div", "", "box late"), n = list.length;
+  box.append(el("b", n > 1 ? `${n} entraînements t'attendent` : "Un entraînement t'attend"), ...list.slice(0, 3).map((s) => {
+    const b = el("button", `${s.name} · ${where(s)}`, { onclick: () => open(s) });
+    b.append(el("small", `Pas encore fait, là depuis ${Math.floor((now - Date.parse(s.since)) / 864e5)} jours`));
+    return b;
+  }), el("button", n > 1 ? "Ne plus me rappeler ceux-là" : "Ne plus me le rappeler", { className: "quiet", onclick: () => { localStorage.setItem("ignores", JSON.stringify([...ignored(), ...list.map((s) => s.id)])); redo(); } }));
+  return box;
+}
+
 // Entraînement interrompu : ses questions et l'endroit où on en était, gardés sur cet appareil.
 const paused = (key) => { try { const s = JSON.parse(localStorage.getItem("suite " + key)); return s && (!key.startsWith("jour ") || s.day === today()) ? s : null; } catch { return null; } };
 const pausedText = (key) => { const s = paused(key); return s ? ` · commencé, question ${Math.min(s.at + 1, s.items.length)} sur ${s.items.length}` : ""; };

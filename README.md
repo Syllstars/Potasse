@@ -46,6 +46,12 @@ Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne v
 - Sans Wi-Fi commun, ou s'il reste bloqué, clique sur « Passer par la caméra » : l'iPhone filme une suite de codes sur l'écran du PC (« Ajouter un cours », « Filmer l'écran du PC »). Pour le bilan, c'est la caméra du PC qui filme l'iPhone. Rien ne passe par un réseau.
 - Le PC et l'iPhone doivent être sur le même Wi-Fi, sans VPN, et la fenêtre du QR code doit rester ouverte.
 
+## Rappels
+
+- **Sur l'iPhone**, « Rappels », en bas de l'accueil, ajoute un rappel de révision au calendrier : il sonne même si Potasse est fermé. Pour l'arrêter, supprime « Réviser avec Potasse » dans l'application Calendrier, avec les événements suivants.
+- À l'ouverture, Potasse signale un entraînement jamais fait depuis 3 jours, et un téléphone qui n'a rien reçu depuis 7 jours.
+- Chaque message se coupe dans « Réglages » sur le PC, et dans « Rappels » sur l'iPhone.
+
 ## Changer de PC ou d'IA
 
 Dans « Réglages », en bas à gauche :

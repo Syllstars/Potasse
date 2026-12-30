@@ -25,6 +25,8 @@ import { withOCR, readImage } from "../lib/ocr.js";
 import { linked, toHTML, toPhone } from "../lib/export.js";
 import { title } from "../lib/title.js";
 import { minutesLeft, newPace } from "../lib/pace.js";
+import { unsent } from "../lib/rappel.js";
+import { all as reminders } from "./rappels.js";
 import { search } from "../lib/question.js";
 
 const at = (f) => new URL(f, import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
@@ -442,4 +444,16 @@ test("conseille l'IA selon la carte graphique, et rien sur un PC modeste", async
   assert.equal(advised(MODELS, { ...pc(31.1, 20), gpu: false }), undefined);
   assert.deepEqual(MODELS.filter((m) => suits(m, pc(15.8, 2))).map((m) => m.id), ["standard", "puissant"]);
   assert.equal(typeof await videoMemory(), "number"); // la vraie commande, sous Windows
+});
+
+test("rappelle les entraînements jamais faits et le téléphone en retard", () => {
+  const day = (n) => new Date(Date.parse("2026-12-30T12:00:00Z") - n * 864e5).toISOString(), now = Date.parse(day(0));
+  const { late } = shared("late", { localStorage: { getItem: () => '["z"]' } });
+  const decks = [{ id: "a", answers: [{ t: "q", p: 0, i: 1, d: day(1) }] }], set = (id, since, i, fait) => ({ id, since, refs: [{ id: "a", p: 0, i }], fait });
+  assert.deepEqual([...late([set("vieux", day(5), 3), set("récent", day(2), 3), set("commencé", day(5), 1), set("fini", day(5), 3, true), set("z", day(5), 3), set("plus vieux", day(6), 4)], decks, now)].map((s) => s.id), ["plus vieux", "vieux"]);
+  const deck = { id: "a", parts: [1], date: day(20) }, quiz = (n, kind = "quiz") => ({ kind, date: day(n), quiz: [{ id: "a" }], exercices: [] });
+  assert.equal(unsent([deck], [quiz(9)], {}, now), null);
+  assert.equal(unsent([deck], [quiz(12), quiz(3), quiz(9, "examen")], { a: day(10) }, now), null);
+  assert.deepEqual(unsent([deck, { id: "b", parts: [1], date: day(8) }], [quiz(9), quiz(12)], { a: day(10) }, now), { n: 2, days: 9 });
+  for (const [name, text] of reminders) assert.equal(fs.readFileSync(at("../docs/rappels/" + name), "utf8"), text);
 });

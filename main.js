@@ -16,6 +16,7 @@ import { newer } from "./lib/update.js";
 import { autoBackup, lastBackup, pack, unpack, restore } from "./lib/backup.js";
 import { title } from "./lib/title.js";
 import { search } from "./lib/question.js";
+import { unsent } from "./lib/rappel.js";
 import { minutesLeft, newPace, EFFORT } from "./lib/pace.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -94,6 +95,7 @@ const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.lengt
 // Une nouveauté (cours prêt, quiz créé) garde la marque `neuf` jusqu'à ce qu'on l'ouvre. Si Potasse n'est pas devant, Windows prévient aussi.
 let note; // gardée, sinon le clic est perdu
 function announce(news) {
+  if (settings.alerts?.pret === false) return; // la marque « Nouveau », elle, reste
   send("ready", news);
   if (!win || win.isDestroyed() || win.isFocused() || !Notification.isSupported()) return;
   note = new Notification({ title: "Potasse", body: news.text });
@@ -439,8 +441,14 @@ function closeTransfer() {
   transfer = null;
 }
 
+// Note ce que le téléphone a reçu. ponytail: compté dès que sa page s'ouvre ou que les codes s'affichent, il ne confirme pas.
+const markSent = (decks) => { if (decks.length) saveSettings({ sent: { ...settings.sent, ...Object.fromEntries(decks.map((d) => [d.id, new Date().toISOString()])) } }); };
+
 const api = {
   state: () => ({
+    sets: sets.all().map((s) => ({ id: s.id, scope: s.scope, kind: s.kind, name: s.name, since: s.date, refs: [...s.quiz, ...s.exercices], fait: s.scores.length > 0 })),
+    alerts: settings.alerts ?? {},
+    unsent: unsent(all(), sets.all(), settings.sent ?? {}),
     ready: fs.existsSync(MODEL()),
     downloading: !!downloading,
     decks: withTimes(all().map(summary)),
@@ -588,14 +596,16 @@ const api = {
     for (const f of filePaths) annales.write({ id: randomUUID(), scope, name: path.parse(f).name, date: new Date().toISOString(), text: (await extract(f)).pages.map((p) => p.text).join("\n\n"), questions: null });
   },
   removeAnnale: (id) => annales.remove(id),
-  payload: (ids) => payload(ready(ids)),
+  // Alertes coupées dans les réglages : { retard, telephone, pret }, false = coupée.
+  setAlert: (name, on) => { if (["retard", "telephone", "pret"].includes(name)) saveSettings({ alerts: { ...settings.alerts, [name]: !!on } }); send("change"); },
+  payload: (ids) => { const decks = ready(ids), data = payload(decks); markSent(decks); return data; },
   results: importResults,
   openTransfer: async (ids) => {
     closeTransfer();
     const decks = ready(ids);
     const count = new Set(decks.map((d) => d.folder)).size;
     const name = decks.length === 1 ? title(decks[0]) : `${count > 1 ? `${count} dossiers, ` : ""}${decks.length} cours`;
-    transfer = await openTransfer({ name, payload: payload(decks), onResults: importResults, onPhone: () => send("phone") });
+    transfer = await openTransfer({ name, payload: payload(decks), onResults: importResults, onPhone: () => { markSent(decks); send("phone"); send("change"); } });
     transfer.awake = powerSaveBlocker.start("prevent-display-sleep"); // un PC en veille ne répond plus au téléphone
     return Promise.all(transfer.urls.map(async (url) => ({ url, qr: await QRCode.toDataURL(url, { width: 280, margin: 2 }) })));
   },

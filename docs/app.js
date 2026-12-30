@@ -1,5 +1,5 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
-const VERSION = "1.2.0"; // la même que dans sw.js
+const VERSION = "1.3.0"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -102,8 +102,24 @@ async function addCourse(data) {
   }
   const sent = new Set((data.sujets ?? []).map((s) => s.id));
   save("nouveaux", [...load("nouveaux", []), ...added]);
+  save("import", new Date().toISOString());
   save("sujets", [...(data.sujets ?? []).map((s) => ({ ...s, scope: kept[s.scope] ?? s.scope })), ...load("sujets", []).filter((s) => !sent.has(s.id))]);
+  dateSets();
   navigator.storage?.persist?.();
+}
+
+// Date d'arrivée de chaque entraînement, pour rappeler ceux qui ne sont jamais faits.
+function dateSets() {
+  const known = load("recus", {}), now = new Date().toISOString();
+  save("recus", Object.fromEntries(load("sujets", []).map((s) => [s.id, known[s.id] ?? now])));
+}
+const alertOn = (name) => load("alertes", {})[name] !== false;
+const lateSets = () => { if (!alertOn("retard")) return []; const since = load("recus", {}); return late(load("sujets", []).map((s) => ({ ...s, since: since[s.id] ?? new Date().toISOString(), refs: s.quiz })), courses().map((c) => load1(c.id))); };
+function openLate(s) {
+  const folder = s.scope.startsWith("dossier ") && s.scope.slice(8), t = setType(s);
+  if (!folder && !shelf.has(s.scope)) return home();
+  top(PRACTICE[t][0], folder ? () => openFolder(folder) : () => open(s.scope, "train"), folder || shelf.get(s.scope).name);
+  quizzes(s.scope, (folder ? courses().filter((c) => c.folder === folder).map((c) => c.id) : [s.scope]).map(load1), t);
 }
 
 const byName = (a, b) => a.localeCompare(b, "fr", { numeric: true });
@@ -167,7 +183,11 @@ function home() {
   top("Potasse");
   const list = courses().sort((a, b) => byName(a.name, b.name));
   const folders = [...new Set(list.map((c) => c.folder).filter(Boolean))].sort(byName);
-  main.replaceChildren(update, ...(list.length ? [streakBox(list.map((c) => load1(c.id)))] : []), ...folders.map((folder) => {
+  const waiting = lateSets(), old = Math.floor((Date.now() - Date.parse(load("import", new Date().toISOString()))) / 864e5);
+  const from = (s) => (s.scope.startsWith("dossier ") ? s.scope.slice(8) : shelf.get(s.scope)?.name ?? "");
+  main.replaceChildren(update, ...(waiting.length ? [lateBox(waiting, from, openLate, home)] : []),
+    ...(list.length && old >= 7 && alertOn("telephone") ? [el("p", `Dernier envoi du PC il y a ${old} jours. S'il y a du nouveau sur le PC, renvoie tes cours vers l'iPhone.`, "box")] : []),
+    ...(list.length ? [streakBox(list.map((c) => load1(c.id)))] : []), ...folders.map((folder) => {
     const inside = list.filter((c) => c.folder === folder), sum = progress(inside.map((c) => load1(c.id)));
     const b = el("button", "", { className: "folder", onclick: () => openFolder(folder) }), words = el("div", folder);
     words.append(el("small", `${plural(inside.length, "document")} · ${progressText(sum)}`));
@@ -181,7 +201,38 @@ function home() {
   if (list.length) main.append(el("button", "Mon bilan", { className: "button", onclick: () => bilan() }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
   if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { await addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
+  if (list.length) main.append(el("button", "Rappels", { className: "button", onclick: reminder }));
   main.append(el("h2", "Taille du texte"), sizes(), about);
+}
+
+// Rappel dans le calendrier de l'iPhone : lui seul peut prévenir quand Potasse est fermé, sans serveur.
+function reminder() {
+  top("Rappels", home, "Mes cours");
+  const mine = { time: "1830", days: "jours", ...load("rappel", {}) }, time = el("select"), days = el("select");
+  time.append(...Array.from({ length: 32 }, (_, i) => { const h = 7 + (i >> 1), m = i % 2 ? "30" : "00"; return el("option", `${h} h ${m}`, { value: String(h).padStart(2, "0") + m }); }));
+  days.append(...Object.entries({ jours: "Tous les jours", semaine: "Du lundi au vendredi", weekend: "Le week-end" }).map(([value, name]) => el("option", name, { value })));
+  time.value = mine.time;
+  days.value = mine.days;
+  time.setAttribute("aria-label", "Heure");
+  days.setAttribute("aria-label", "Jours");
+  const link = el("a", "Ajouter à mon calendrier", { className: "button main" }), box = el("div", "", "two");
+  const set = () => { save("rappel", { time: time.value, days: days.value }); link.href = `rappels/${time.value}-${days.value}.ics`; };
+  time.onchange = days.onchange = set;
+  set();
+  box.append(days, time);
+  const copy = el("button", "Copier l'adresse du rappel", { className: "button", onclick: async () => {
+    try { await navigator.clipboard.writeText(link.href); copy.textContent = "Copiée ! Colle-la dans Safari."; } catch { copy.replaceWith(el("p", link.href, "box")); }
+  } });
+  const toggle = (name, text) => {
+    const line = el("label", "", "check"), input = el("input", "", { type: "checkbox", checked: alertOn(name), onchange: () => save("alertes", { ...load("alertes", {}), [name]: input.checked }) });
+    line.append(input, text);
+    return line;
+  };
+  main.replaceChildren(el("h2", "Messages à l'ouverture de Potasse"), toggle("retard", "Un entraînement n'est pas fait depuis 3 jours"), toggle("telephone", "Le PC n'a rien envoyé depuis 7 jours"),
+    el("h2", "Rappel dans le calendrier"), el("p", "L'iPhone te préviendra à l'heure choisie, même si Potasse est fermé."), box, link,
+    el("p", "Touche ensuite « Ajouter », ou « Tout ajouter ». Il faut Internet pour cette étape."),
+    el("h2", "Rien ne s'ouvre ?"), el("p", "Copie l'adresse, puis colle-la dans Safari.", "soft"), copy,
+    el("h2", "Changer ou arrêter"), el("p", "Dans l'application Calendrier, ouvre « Réviser avec Potasse », touche « Supprimer l'événement », puis choisis de supprimer aussi les suivants. Tu peux ensuite en ajouter un autre ici.", "soft"));
 }
 
 // Taille du texte, retenue sur le téléphone.
@@ -419,4 +470,4 @@ async function showResults() {
 $("file").onchange = (e) => { const [f] = e.target.files; if (f) receive(() => f.text()).then(() => (e.target.value = "")); };
 $("close").onclick = () => $("add").close();
 navigator.serviceWorker?.register("sw.js");
-openShelf().then(home, () => main.replaceChildren(el("p", "Potasse n'arrive pas à lire la mémoire du téléphone. Ferme l'application, puis rouvre-la. Tes cours ne sont pas effacés.", "box")));
+openShelf().then(() => { dateSets(); home(); }, () => main.replaceChildren(el("p", "Potasse n'arrive pas à lire la mémoire du téléphone. Ferme l'application, puis rouvre-la. Tes cours ne sont pas effacés.", "box")));

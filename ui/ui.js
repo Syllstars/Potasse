@@ -7,6 +7,7 @@ let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pa
 let news = []; // quiz et examens jamais ouverts : { id, scope, kind }
 let advance = []; // avancement et réponses de tous les cours, pour les anneaux et la série de jours
 let resting = false; // tout est en pause
+let made = [], behind = null, nag = true; // entraînements créés ; nouveautés pas encore envoyées au téléphone
 let makes = [], step = 0, effort = {}; // créations en cours ou en attente, dans l'ordre ; durée d'une étape de quiz, en ms, et des autres par rapport à elle
 let decks = [], shown, turn = 0; // tous les documents, version affichée, numéro du dernier affichage
 
@@ -67,9 +68,13 @@ function showAll({ cours, creations }) {
 on("#pauseAll", () => potasse.pauseAll(!resting));
 
 async function refresh() {
-  const { ready, downloading, decks: found, news: fresh, paused: rest, busy, creating, step: ms, effort: rates } = await potasse.state();
+  const { ready, downloading, decks: found, news: fresh, paused: rest, busy, creating, step: ms, effort: rates, sets, unsent, alerts } = await potasse.state();
   resting = rest;
   makes = creating;
+  made = sets;
+  behind = alerts.telephone === false ? null : unsent;
+  nag = alerts.retard !== false;
+  for (const input of document.querySelectorAll("#alerts input")) input.checked = alerts[input.value] !== false;
   step = ms;
   effort = rates;
   showAll(busy);
@@ -162,6 +167,19 @@ async function read(d, at) {
   frame.srcdoc = framed(html) || wait;
 }
 
+// Rappels en haut d'un dossier : entraînements jamais faits, téléphone plus à jour.
+function reminders() {
+  const waiting = late(made, advance), where = (s) => (s.scope.startsWith("dossier ") ? s.scope.slice(8) : decks.find((d) => d.id === s.scope)?.name ?? ""), out = [];
+  if (nag && waiting.length) out.push(lateBox(waiting, where, (s) => run(() => openNews(s))(), () => refresh().catch(fail)));
+  if (behind && Date.now() > (localStorage.getItem("tel-plus-tard") ?? 0)) {
+    const box = el("div", "", "box all"), text = el("div");
+    text.append(el("b", "Le téléphone n'est plus à jour"), el("small", `${many(behind.n, "nouveauté")} sur ce PC, depuis ${behind.days} jours. Renvoie tes dossiers vers l'iPhone.`));
+    box.append(text, el("button", "Plus tard", { onclick: () => { localStorage.setItem("tel-plus-tard", Date.now() + 3 * 864e5); refresh().catch(fail); } }), el("button", "Envoyer", { className: "main", onclick: () => $("#wifi").click() }));
+    out.push(box);
+  }
+  return out;
+}
+
 async function home() {
   const list = inside(folder);
   const reading = el("section");
@@ -171,7 +189,7 @@ async function home() {
     return mark(b, newIn(d));
   }));
   if (!list.length) return [el("p", "Ce dossier est vide."), el("button", "Ajouter un document ici", { className: "main", onclick: run(addFiles) })];
-  if (folder) { const [all, cols] = await actions(); cols.prepend(reading); return [streakBox(advance), all, cols]; }
+  if (folder) { const [all, cols] = await actions(); cols.prepend(reading); return [...reminders(), streakBox(advance), all, cols]; }
   const box = el("div", "", "box");
   box.append(el("p", "Range tes documents dans un dossier pour t'entraîner sur tous à la fois."), el("button", list.length > 1 ? `Ranger ces ${list.length} documents ensemble` : "Ranger ce document", { className: "main", onclick: run(() => move(list)) }));
   return [box, reading];
@@ -701,6 +719,7 @@ $("#gpu").onchange = (e) => act("", async () => { await potasse.useGpu(e.target.
 $("#closeGuide").onclick = () => { localStorage.setItem("guide", "vu"); $("#guide").close(); };
 $("#showGuide").onclick = () => { $("#options").close(); $("#guide").showModal(); };
 on("#settings", async () => { $(`#zoom [value="${await potasse.zoom()}"]`).checked = true; $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
+$("#alerts").onchange = (e) => potasse.setAlert(e.target.value, e.target.checked).catch(fail);
 $("#theme").onchange = (e) => potasse.theme(e.target.value).catch(fail);
 
 // Version affichée, et bouton seulement s'il y en a une plus récente. Sans Internet, l'application ne dit pas qu'elle est à jour.
