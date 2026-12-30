@@ -25,7 +25,7 @@ jobs:
           path: dist/Potasse-Installation.exe
       # Prépare un brouillon de version pour le numéro de package.json, à publier à la main.
       # Une version déjà publiée n'est jamais modifiée : augmenter le numéro pour en préparer une autre.
-      - if: github.ref == 'refs/heads/main'
+      - if: github.event_name != 'pull_request'
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -33,5 +33,5 @@ jobs:
           case "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" in
             true) gh release upload "$tag" dist/Potasse-Installation.exe --clobber ;;
             false) echo "$tag est déjà publiée." ;;
-            *) gh release create "$tag" dist/Potasse-Installation.exe --draft --target main --title "Potasse $tag" --notes "Télécharge Potasse-Installation.exe puis lance-le. Le mode d'emploi est sur la page d'accueil du dépôt." ;;
+            *) gh release create "$tag" dist/Potasse-Installation.exe --draft --target "$GITHUB_SHA" --title "Potasse $tag" --notes "Télécharge Potasse-Installation.exe puis lance-le. Le mode d'emploi est sur la page d'accueil du dépôt." ;;
           esac
