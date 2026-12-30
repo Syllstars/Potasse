@@ -180,7 +180,7 @@ async function useModel(id) {
   const trial = (ai = loadAI(modelPath(model)));
   try {
     await (await trial).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "Deux cellules identiques.");
-    saveSettings({ model: id, pace: undefined });
+    saveSettings({ model: id, pace: undefined, step: undefined });
   } catch (e) {
     ai = null;
     await trial.then((a) => a.close()).catch(() => {});
@@ -220,6 +220,7 @@ function pauseAll(paused) {
   } else { next(); if (fs.existsSync(MODEL())) resumeCreating(); }
   send("change");
 }
+const STEP = 0.5; // une étape de création dure environ la moitié d'une partie de cours, tant qu'aucune n'a été mesurée
 const LABELS = { quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur", exercices: "Exercices", examen: "Examen" };
 
 // Un morceau du cours pris au hasard : moins à lire pour l'IA, et des questions différentes à chaque fois.
@@ -232,12 +233,23 @@ function excerpt(text, max = 3500) {
 
 // Crée un quiz, des exercices ou un examen sur un ou plusieurs cours. `annale` : sujet à imiter ; `weak` : cible les points faibles.
 // La création est notée sur le disque à chaque étape : elle reprend au même point après une pause ou une fermeture.
-function createSet({ scope, ids, kind, annale, weak: focus }) {
-  const task = { id: randomUUID(), date: new Date().toISOString(), scope, ids, kind, annale, focus, done: 0, total: 3 };
+function createSet({ scope, ids, kind, annale, weak: focus }, rank = 0) {
+  const task = { id: randomUUID(), date: new Date(Date.now() + rank).toISOString(), scope, ids, kind, annale, focus, done: 0, total: 3 };
   tasks.write(task);
   creating.push(task);
   send("change");
   return launch(task);
+}
+// Un entraînement de chaque type demandé, à la suite. Chacun est prêt dès qu'il est fini, et un échec n'arrête pas les suivants.
+const createAll = ({ scope, ids, kinds }) => Object.keys(LABELS)
+  .filter((kind) => kinds.includes(kind) && !creating.some((c) => c.scope === scope && c.kind === kind))
+  .forEach((kind, rank) => { createSet({ scope, ids, kind }, rank).catch((e) => send("change", undefined, e.message)); });
+// Arrête les créations d'un dossier ou d'un document. Celles qui sont finies restent.
+function cancelCreating(scope) {
+  const current = creating[0]?.scope === scope;
+  for (const task of creating.filter((c) => c.scope === scope)) { creating.splice(creating.indexOf(task), 1); tasks.remove(task.id); }
+  if (current) making?.abort();
+  send("change");
 }
 let making; // de quoi interrompre l'étape de création en cours
 function launch(task) {
@@ -248,7 +260,7 @@ function launch(task) {
     const awake = powerSaveBlocker.start("prevent-app-suspension");
     try {
       if (!task.set) {
-        const decks = ids.map(read);
+        const decks = ids.filter((id) => fs.existsSync(file(id))).map(read); // un document a pu être supprimé pendant l'attente
         const slots = focus
           ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed, taux: r.taux }))).sort((a, b) => a.taux - b.taux)
           : decks.flatMap((d) => d.parts.map((part, p) => ({ id: d.id, p, used: part.quiz.length + part.exercices.length * 3 + Math.random() }))).sort((a, b) => a.used - b.used);
@@ -268,13 +280,17 @@ function launch(task) {
       while (task.done < plan.length) {
         const { w, ...order } = plan[task.done], { id, p, missed } = slots[task.done % slots.length];
         try {
+          await engine();
+          const begun = Date.now();
           const { chunks, parts } = read(id), ai = await engine();
           const make = () => ai.make(excerpt(chunks[p].text), { ...order, missed, known: parts[p].quiz.map((q) => q.question) }, { signal });
           let made = await make();
           if (!made.quiz.length && !made.exercices.length) made = await make(); // tout a été écarté à la relecture : un second essai
+          signal.throwIfAborted(); // mis en pause ou arrêté à l'instant
           const deck = read(id); // relu ici : une réponse a pu être enregistrée entre-temps
           for (const list of ["quiz", "exercices"]) for (const item of made[list]) set[list].push({ id, p, i: deck.parts[p][list].push(item) - 1, ...(w && { w }) });
           write(deck);
+          saveSettings({ step: newPace(settings.step, Date.now() - begun) });
         } catch (e) { if (signal.aborted) throw e; console.error(e); failure = e; } // une question ratée n'annule pas les autres
         task.done++;
         tasks.write(task);
@@ -288,10 +304,10 @@ function launch(task) {
       announce({ text: `« ${name} » est prêt.`, scope: task.scope, kind });
       return set.id;
     } catch (e) {
-      if (!signal.aborted) throw e;
+      if (!signal.aborted) throw new Error(`${LABELS[kind]} : ${e.message}`, { cause: e });
     } finally {
       powerSaveBlocker.stop(awake);
-      if (!signal.aborted) { creating.splice(creating.indexOf(task), 1); tasks.remove(task.id); }
+      if (!signal.aborted && creating.includes(task)) { creating.splice(creating.indexOf(task), 1); tasks.remove(task.id); }
       send("change");
     }
   };
@@ -398,6 +414,8 @@ const api = {
     decks: withTimes(all().map(summary)),
     paused: !!settings.paused,
     busy: { cours: new Set([job?.id, ...waiting].filter(Boolean)).size, creations: creating.length },
+    creating: creating.map(({ scope, kind, done, total }) => ({ scope, kind, done, total })),
+    step: settings.step ?? (settings.pace ?? 0) * STEP,
     news: sets.all().filter((s) => s.neuf).map(({ id, scope, kind }) => ({ id, scope, kind })),
   }),
   seen: (id) => {
@@ -477,7 +495,7 @@ const api = {
   stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
   remove: async (id) => {
     const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${title(read(id))} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });
-    if (response === 0) { stop(id); fs.rmSync(file(id), { force: true }); for (const s of sets.all()) if (s.scope === id) sets.remove(s.id); }
+    if (response === 0) { stop(id); cancelCreating(id); fs.rmSync(file(id), { force: true }); for (const s of sets.all()) if (s.scope === id) sets.remove(s.id); }
     return response === 0;
   },
   rename: (id, name) => { if (label(name)) write({ ...read(id), name: label(name), named: true }); send("change", id); },
@@ -510,7 +528,7 @@ const api = {
     creating: creating.filter((c) => c.scope === scope && c.kind === kind),
     annales: kind === "examen" ? annales.all().filter((a) => a.scope === scope).map(({ id, name }) => ({ id, name })) : [],
   }),
-  createSet,
+  createSet, createAll, cancelCreating,
   // { version, newer: numéro plus récent ou null }, `newer` absent si on n'a pas pu vérifier.
   version: async () => ({ version: app.getVersion(), ...(await newer(app.getVersion()).then((found) => ({ newer: found?.version ?? null }), () => ({}))) }),
   update: async () => {

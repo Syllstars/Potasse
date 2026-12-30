@@ -7,6 +7,7 @@ let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pa
 let news = []; // quiz et examens jamais ouverts : { id, scope, kind }
 let advance = []; // avancement et réponses de tous les cours, pour les anneaux et la série de jours
 let resting = false; // tout est en pause
+let makes = [], step = 0; // créations en cours ou en attente, dans l'ordre ; durée moyenne d'une étape, en ms
 let decks = [], shown, turn = 0; // tous les documents, version affichée, numéro du dernier affichage
 
 const fail = (e) => { $("#error").textContent = e?.message ?? e ?? ""; $("#error").hidden = !$("#error").textContent; };
@@ -66,8 +67,10 @@ function showAll({ cours, creations }) {
 on("#pauseAll", () => potasse.pauseAll(!resting));
 
 async function refresh() {
-  const { ready, downloading, decks: found, news: fresh, paused: rest, busy } = await potasse.state();
+  const { ready, downloading, decks: found, news: fresh, paused: rest, busy, creating, step: ms } = await potasse.state();
   resting = rest;
+  makes = creating;
+  step = ms;
   showAll(busy);
   news = fresh;
   advance = await potasse.avancement();
@@ -124,7 +127,7 @@ async function show() {
   $("#train").classList.toggle("dot", news.some((s) => s.scope === doc));
   if (reading) return read(d, at);
   if (playing || (screen === "question" && $("#body .ask") && talkingTo?.scope === place().scope)) return; // une question en cours d'écriture ne s'efface pas
-  const nodes = screen === "home" ? await home() : screen === "train" ? [await actions()] : screen === "bilan" ? await bilan() : screen === "question" ? askCourse() : DIRECT[screen] ? null : await library(screen);
+  const nodes = screen === "home" ? await home() : screen === "train" ? await actions() : screen === "bilan" ? await bilan() : screen === "question" ? askCourse() : DIRECT[screen] ? null : await library(screen);
   if (at !== turn) return; // un autre écran a été ouvert entre-temps
   if (nodes) return $("#body").replaceChildren(...nodes);
   const study = await potasse.study(place().ids);
@@ -167,7 +170,7 @@ async function home() {
     return mark(b, newIn(d));
   }));
   if (!list.length) return [el("p", "Ce dossier est vide."), el("button", "Ajouter un document ici", { className: "main", onclick: run(addFiles) })];
-  if (folder) { const cols = await actions(); cols.prepend(reading); return [streakBox(advance), cols]; }
+  if (folder) { const [all, cols] = await actions(); cols.prepend(reading); return [streakBox(advance), all, cols]; }
   const box = el("div", "", "box");
   box.append(el("p", "Range tes documents dans un dossier pour t'entraîner sur tous à la fois."), el("button", list.length > 1 ? `Ranger ces ${list.length} documents ensemble` : "Ranger ce document", { className: "main", onclick: run(() => move(list)) }));
   return [box, reading];
@@ -179,7 +182,7 @@ async function actions() {
   const [quiz, vraifaux, erreur, exercices, examen] = await Promise.all(["quiz", "vraifaux", "erreur", "exercices", "examen"].map((k) => potasse.sets(scope, k)));
   const study = await potasse.study(place().ids);
   const note = ({ list, inside, creating }, none, t, word) => {
-    if (creating.length) return resting ? "Création en pause" : "Création en cours";
+    if (creating.length) return resting ? "Création en pause" : makes[0]?.scope === scope && makes[0].kind === creating[0].kind ? "Création en cours" : "Création en attente";
     const last = list.find((s) => s.scores.length)?.scores.at(-1);
     const all = list.length + inside.length;
     return inStock(t ? all : 0, t ? questions(study, t).length : all, word, none) + (last ? ` · dernier résultat ${last.note.toLocaleString("fr")} sur ${last.sur}` : "");
@@ -189,7 +192,29 @@ async function actions() {
   train.append(el("h3", "S'entraîner"), open("jour", doneToday(scope) ? "Faite aujourd'hui, bravo !" : "10 questions, d'abord ce que tu as raté" + pausedText("jour " + scope)), open("c", "Écris le mot qui va avec la définition" + pausedText("c " + scope)), open("quiz", note(quiz, "Des questions à choix.", "q", "question")), open("vraifaux", note(vraifaux, "Repère les phrases fausses.", "v", "phrase")), open("erreur", note(erreur, "Corrige le mot faux d'une phrase.", "x", "phrase")), open("exercices", note(exercices, "Tu écris, Potasse corrige.", "e", "exercice")));
   test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales.", "", "examen")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
   cols.append(train, test);
-  return cols;
+  return [everything({ quiz, vraifaux, erreur, exercices, examen }), cols];
+}
+
+// « Tout créer » : un entraînement de chaque type, ou seulement les types qui manquent. Affiche la durée avant, puis l'avancement.
+const minutes = (steps) => { const n = Math.ceil(steps * step / 60000); return !n ? "" : n < 60 ? `environ ${n} min` : `environ ${Math.floor(n / 60)} h ${String(n % 60).padStart(2, "0")}`; };
+function everything(kinds) {
+  const { scope, ids } = place(), box = el("div", "", "box all"), text = el("div");
+  const mine = makes.filter((c) => c.scope === scope), names = (list) => list.map((k, i) => (i ? TITLES[k].toLowerCase() : TITLES[k])).join(", ");
+  if (mine.length) {
+    // Les créations se suivent : celles lancées avant, ailleurs, comptent dans le temps restant.
+    const left = minutes(makes.slice(0, makes.lastIndexOf(mine.at(-1)) + 1).reduce((n, c) => n + c.total - c.done, 0)), [now, ...next] = mine.map((c) => c.kind);
+    const first = makes[0] === mine[0];
+    text.append(el("b", resting ? "Création en pause" : first ? `Création en cours : ${TITLES[now].toLowerCase()}, étape ${Math.min(mine[0].done + 1, mine[0].total)} sur ${mine[0].total}` : "Création en attente, après celles lancées avant"),
+      el("small", `${next.length || !first ? `Ensuite : ${names(first ? next : [now, ...next]).toLowerCase()}. ` : ""}${left && !resting ? `Encore ${left}. ` : ""}Ce qui est fini est utilisable tout de suite.`));
+    box.append(text, el("button", mine.length > 1 ? "Tout arrêter" : "Arrêter", { onclick: run(() => potasse.cancelCreating(scope)) }));
+    return box;
+  }
+  const missing = Object.keys(kinds).filter((k) => !kinds[k].list.length), some = missing.length && missing.length < 5, make = missing.length ? missing : Object.keys(kinds);
+  const long = minutes((makes.reduce((n, c) => n + c.total - c.done, 0)) + make.length * 3), busy = decks.some((d) => d.running || d.waiting);
+  text.append(el("b", some ? "Créer ce qui manque" : missing.length ? "Tout créer d'un coup" : "Tout créer à nouveau"),
+    el("small", `${names(make)}. ${long ? `Compte ${long}${busy ? ", plus si un cours est en préparation" : ""}.` : "Compte plusieurs minutes pour chacun."}`));
+  box.append(text, el("button", some ? `Créer (${make.length})` : "Tout créer", { className: "main", disabled: !decks.some((d) => ids.includes(d.id) && d.done), onclick: run(() => potasse.createAll({ scope, ids, kinds: make })) }));
+  return box;
 }
 
 const record = (id, r) => potasse.answer(id, r).catch(fail);
