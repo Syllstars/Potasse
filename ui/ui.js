@@ -5,7 +5,7 @@ let folder = localStorage.getItem("dossier"), doc = null, screen = "home";
 let folderId; // identifiant du dossier ouvert, stable quand son nom change
 let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pas les remplacer
 let news = []; // quiz et examens jamais ouverts : { id, scope, kind }
-let decks = [], shown, started, turn = 0; // tous les documents, version affichée, départ du chrono, numéro du dernier affichage
+let decks = [], shown, turn = 0; // tous les documents, version affichée, numéro du dernier affichage
 
 const fail = (e) => { $("#error").textContent = e?.message ?? e ?? ""; $("#error").hidden = !$("#error").textContent; };
 const run = (f) => async () => { fail(); $("#menu").open = false; try { await f(); } catch (e) { fail(e); } };
@@ -47,20 +47,18 @@ function row(name, title, note, onclick) {
 const mark = (b, n) => { if (n) b.append(el("span", n === true ? "Nouveau" : `${n} nouveau${n > 1 ? "x" : ""}`, "new")); return b; };
 const newIn = (d) => news.filter((s) => s.scope === d.id).length + (d.neuf ? 1 : 0);
 
-const minutes = (d) => {
-  const made = started?.id === d.id ? d.done - started.done : 0;
-  return made ? Math.ceil(((Date.now() - started.at) / made) * (d.total - d.done) / 60000) : 0;
+const hour = (d) => { // « 14 h 20 », ou « demain 9 h 05 »
+  const at = new Date(Date.now() + d.minutes * 60000), days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return `${days > 1 ? at.toLocaleDateString("fr", { weekday: "long" }) + " " : days ? "demain " : ""}${at.getHours()} h ${String(at.getMinutes()).padStart(2, "0")}`;
 };
-const state = (d) => d.running ? `En préparation${minutes(d) ? `, encore ${minutes(d)} min environ` : ""}`
-  : d.waiting ? "En attente" : d.done < d.total ? "En pause" : "Prêt";
+const state = (d) => d.running ? `En préparation${d.minutes ? `, encore ${d.minutes} min environ` : ""}`
+  : d.waiting ? `En attente${d.minutes ? `, prêt vers ${hour(d)}` : ""}` : d.done < d.total ? "En pause" : "Prêt";
 
 async function refresh() {
   const { ready, downloading, decks: found, news: fresh } = await potasse.state();
   news = fresh;
   decks = found.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
   saveEmpties(empties().filter((f) => !inside(f).length)); // sinon l'ancien nom reviendrait après un changement de nom
-  const running = decks.find((d) => d.running);
-  if (running?.id !== started?.id) started = running && { id: running.id, at: Date.now(), done: running.done };
   if (doc && !decks.some((d) => d.id === doc)) { doc = null; screen = "home"; playing = false; }
   if (doc) folder = decks.find((d) => d.id === doc).folder;
   folder ??= "";
@@ -120,12 +118,14 @@ async function read(d, at) {
   if (d.neuf) potasse.seen(d.id).catch(fail);
   $("#status progress").max = d.total;
   $("#status progress").value = d.done;
-  $("#status span").textContent = d.waiting ? "En attente : ce cours commencera quand le précédent sera terminé."
+  $("#status span").textContent = d.waiting ? `En attente${d.minutes ? `, prêt vers ${hour(d)}` : ""} : ce cours commencera après ceux qui sont avant lui.`
     : !d.running ? `En pause à ${d.done} parties sur ${d.total}.`
     : d.done === d.total ? "Écriture de la synthèse…"
-    : `${d.done} parties sur ${d.total} sont prêtes${minutes(d) ? `, encore ${minutes(d)} min environ` : ""}. Tu peux déjà lire.`;
+    : `${d.done} parties sur ${d.total} sont prêtes${d.minutes ? `, encore ${d.minutes} min environ` : ""}. Tu peux déjà lire.`;
   $("#toggle").textContent = d.running || d.waiting ? "Mettre en pause" : "Reprendre";
   $("#toggle").onclick = run(() => potasse[d.running || d.waiting ? "stop" : "resume"](d.id));
+  $("#first").hidden = !d.waiting;
+  $("#first").onclick = run(() => potasse.first(d.id));
   const { html, maps } = await potasse.open(d.id);
   // Ne recharge que si le contenu a changé, pour garder l'endroit où on lisait.
   const [study] = await potasse.study([d.id]), scored = framed(withScores(maps, study));

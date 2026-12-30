@@ -14,6 +14,7 @@ import { download, MODELS } from "./lib/model.js";
 import { newer } from "./lib/update.js";
 import { pack, unpack, restore } from "./lib/backup.js";
 import { title } from "./lib/title.js";
+import { minutesLeft, newPace } from "./lib/pace.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { win?.restore(); win?.focus(); });
@@ -76,6 +77,10 @@ const waiting = []; // fiches qui attendent leur tour
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
 const summary = ({ id, name, named, folder = "", folderId, date, neuf, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id), neuf: !!neuf });
+const withTimes = (decks) => {
+  const queue = [job?.id, ...waiting].map((id) => decks.find((d) => d.id === id)).filter(Boolean).map((d) => ({ id: d.id, left: d.total - d.done }));
+  return decks.map((d) => ({ ...d, minutes: minutesLeft(queue, d.id, settings.pace) }));
+};
 const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
 
 // Une nouveauté (cours prêt, quiz créé) garde la marque `neuf` jusqu'à ce qu'on l'ouvre. Si Potasse n'est pas devant, Windows prévient aussi.
@@ -96,6 +101,15 @@ function generate(id) {
   waiting.push(id);
   send("change", id);
   next();
+}
+
+// Fait passer un document avant les autres. Celui en cours finit sa partie, puis reprend juste après : rien n'est perdu.
+function first(id) {
+  if (!waiting.includes(id)) return;
+  waiting.splice(waiting.indexOf(id), 1);
+  waiting.unshift(id);
+  if (job) job.yield = true;
+  send("change", id);
 }
 
 function stop(id) {
@@ -120,9 +134,12 @@ async function next() {
     if (rest.length < start.chunks.length - start.parts.length) write({ ...start, chunks: [...start.chunks.slice(0, start.parts.length), ...rest] });
     const { chunks } = read(id);
     for (let i = start.parts.length; i < chunks.length; i++) {
+      if (job.yield) { waiting.splice(1, 0, id); return; }
       await demand.catch(() => {}); // un quiz demandé passe avant la suite du cours
-      const part = await (await engine()).part(chunks[i].text, { signal, tree: chunks[i].tree });
+      const ready = await engine(), begun = Date.now();
+      const part = await ready.part(chunks[i].text, { signal, tree: chunks[i].tree });
       const deck = read(id); // relu ici : une réponse d'exercice a pu être enregistrée entre-temps
+      saveSettings({ pace: newPace(settings.pace, Date.now() - begun) });
       deck.parts.push({ from: chunks[i].from, to: chunks[i].to, ...part });
       write(deck);
       send("change", id);
@@ -156,7 +173,7 @@ async function useModel(id) {
   const trial = (ai = loadAI(modelPath(model)));
   try {
     await (await trial).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "Deux cellules identiques.");
-    saveSettings({ model: id });
+    saveSettings({ model: id, pace: undefined });
   } catch (e) {
     ai = null;
     await trial.then((a) => a.close()).catch(() => {});
@@ -334,7 +351,7 @@ const api = {
   state: () => ({
     ready: fs.existsSync(MODEL()),
     downloading: !!downloading,
-    decks: all().map(summary),
+    decks: withTimes(all().map(summary)),
     news: sets.all().filter((s) => s.neuf).map(({ id, scope, kind }) => ({ id, scope, kind })),
   }),
   seen: (id) => {
@@ -386,6 +403,7 @@ const api = {
   add: (files, folder) => add(files.map(String), folder),
   open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck), { only: "cours" }) : "", maps: deck.parts.length ? toHTML(view(deck), { only: "cartes" }) : "" }; },
   resume: (id) => { write({ ...read(id), paused: false }); generate(id); },
+  first,
   stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
   remove: async (id) => {
     const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${title(read(id))} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });

@@ -23,6 +23,7 @@ import { finder, linker } from "../lib/passage.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { linked, toHTML, toPhone } from "../lib/export.js";
 import { title } from "../lib/title.js";
+import { minutesLeft, newPace } from "../lib/pace.js";
 
 const at = (f) => new URL(f, import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
 const all = ({ pages }) => pages.map((p) => p.text).join("\n");
@@ -377,4 +378,14 @@ test("dit ce qui peut bloquer le téléphone sous Windows", { skip: process.plat
   console.log("Pare-feu :", JSON.stringify(status));
   assert.equal(typeof status.rule, "boolean");
   assert.ok(Array.isArray(status.others));
+});
+
+test("le temps restant compte les documents qui passent avant", () => {
+  const queue = [{ id: "a", left: 3 }, { id: "b", left: 5 }];
+  assert.equal(minutesLeft(queue, "a", 120000), 7);
+  assert.equal(minutesLeft(queue, "b", 120000), 18);
+  assert.equal(minutesLeft(queue, "b", 0), 0);
+  assert.equal(minutesLeft(queue, "absent", 120000), 0);
+  assert.equal(newPace(undefined, 100), 100);
+  assert.ok(newPace(100, 200) > 100 && newPace(100, 200) < 200);
 });
