@@ -455,7 +455,7 @@ const api = {
   closeTransfer,
   allowPhone: () => allowPhone(process.execPath),
   firewallStatus: () => firewallStatus().catch(() => ({ rule: null, closed: false, others: [] })),
-  exportPhone: (id) => save(id, "html", toHTML),
+  exportPhone: (id) => save(id, "html", (deck) => toHTML(deck, { narrow: true })),
   exportPDF: (id) => save(id, "pdf", pdf),
 };
 for (const [name, handler] of Object.entries(api))

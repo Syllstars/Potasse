@@ -18,6 +18,7 @@ import { toFrames, collector } from "../docs/film.js";
 import encodeQR from "../docs/qr/index.js";
 import decodeQR from "../docs/qr/decode.js";
 import { mapSVG } from "../lib/map.js";
+import { treeSVG } from "./arbre.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { toHTML, toPhone } from "../lib/export.js";
 import { title } from "../lib/title.js";
@@ -48,14 +49,25 @@ test("refuse clairement ce qu'il ne sait pas lire", async () => {
   assert.match(all(await extract(file("sans-extension", fs.readFileSync(at("cours.docx"))))), /Bastille/);
 });
 
-test("dessine une carte mentale et la relit depuis l'image", async () => {
+test("relit une carte mentale depuis l'image", async () => {
   const n = (nom, ...enfants) => ({ nom, enfants });
   const tree = n("Les acides aminés", n("Polaires", n("Chargés", n("Lysine"), n("Arginine")), n("Neutres", n("Sérine"), n("Thréonine"))), n("Apolaires", n("Aliphatiques", n("Valine"), n("Leucine")), n("Aromatiques", n("Tyrosine"))));
-  const image = await loadImage(Buffer.from(mapSVG(tree).replace("system-ui,sans-serif", "Arial,Liberation Sans,DejaVu Sans")));
+  const image = await loadImage(Buffer.from(treeSVG(tree).replace("system-ui,sans-serif", "Arial,Liberation Sans,DejaVu Sans")));
   const canvas = createCanvas(image.width * 2, image.height * 2);
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
   const read = await withOCR((w) => readImage(w, canvas.toBuffer("image/png")));
   assert.deepEqual(read.tree, tree);
+});
+
+test("dessine la carte en fleur : tout le texte, et aucun pétale sur un autre", () => {
+  const leaf = (nom) => ({ nom, enfants: [] });
+  for (const n of [1, 2, 7, 20]) for (const narrow of [false, true]) {
+    const svg = mapSVG({ nom: "Cœur", enfants: Array.from({ length: n }, (_, i) => ({ nom: `Branche${i}`, enfants: [leaf("détail"), { nom: "suite", enfants: [leaf("a<b")] }] })) }, { narrow });
+    assert.equal((svg.match(/<path/g) ?? []).length, n);
+    assert.equal((svg.match(/a&#60;b/g) ?? []).length, n);
+    const at = [...svg.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)" font-weight="700">Branche/g)].map((m) => [+m[1], +m[2]]);
+    at.forEach(([x, y], i) => at.slice(i + 1).forEach(([u, v]) => assert.ok(Math.abs(x - u) > 60 || Math.abs(y - v) > 60, `${n} pétales : deux se recouvrent`)));
+  }
 });
 
 test("découpe sans rien perdre", () => {
