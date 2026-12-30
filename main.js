@@ -210,7 +210,9 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
         const { id, p, missed } = slots[k % slots.length];
         try {
           const { chunks, parts } = read(id);
-          const made = await ai.make(excerpt(chunks[p].text), { ...order, missed, known: parts[p].quiz.map((q) => q.question) });
+          const make = () => ai.make(excerpt(chunks[p].text), { ...order, missed, known: parts[p].quiz.map((q) => q.question) });
+          let made = await make();
+          if (!made.quiz.length && !made.exercices.length) made = await make(); // tout a été écarté à la relecture : un second essai
           const deck = read(id); // relu ici : une réponse a pu être enregistrée entre-temps
           for (const list of ["quiz", "exercices"]) for (const item of made[list]) set[list].push({ id, p, i: deck.parts[p][list].push(item) - 1, ...(w && { w }) });
           write(deck);

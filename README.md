@@ -50,7 +50,8 @@ Dans « Réglages », en bas à gauche :
 ## À savoir
 
 - L'IA travaille sur le processeur du PC : compte plusieurs minutes par partie de cours (environ trois pages). Les cours sont préparés l'un après l'autre. Tu peux fermer l'application : elle reprend au prochain démarrage.
-- Une IA peut se tromper. L'application retire les chiffres et les dates qui ne sont pas dans le cours, mais vérifie toujours dans le document en cas de doute.
+- Une IA peut se tromper. L'application retire les chiffres et les dates qui ne sont pas dans le cours, puis l'IA répond elle-même à chaque question de quiz et à chaque vrai ou faux : si elle ne trouve pas la réponse prévue, la question est écartée. Il peut donc y avoir un peu moins de questions que prévu, et une création dure environ une fois et demie plus longtemps.
+- S'il reste une question fausse, clique sur « Signaler une erreur » sous la question, sur le PC ou sur l'iPhone : elle ne revient plus et ne compte plus dans le bilan.
 - La correction est faite pour les questions de cours. Ne t'y fie pas pour les calculs : l'IA est trop petite pour les vérifier.
 - L'écriture manuscrite n'est pas reconnue.
 - Les fiches sont enregistrées dans `%APPDATA%\Potasse`. Installer une nouvelle version les garde, avec l'IA déjà téléchargée. L'application s'appelait Exopont jusqu'à la version 0.1.0 : ses cours sont repris au premier démarrage.
