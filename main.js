@@ -8,7 +8,7 @@ import { loadAI, engineReady, releaseEngine } from "./lib/ai.js";
 import { withOCR, readImage } from "./lib/ocr.js";
 import QRCode from "qrcode";
 import { readResults, merge, review, weak } from "./lib/bilan.js";
-import { openTransfer, allowPhone } from "./lib/transfer.js";
+import { openTransfer, allowPhone, firewallStatus } from "./lib/transfer.js";
 import { toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download, MODELS } from "./lib/model.js";
 import { newer } from "./lib/update.js";
@@ -317,6 +317,13 @@ async function pdf(deck) {
   }
 }
 
+// Les cours choisis et leurs quiz, pour le téléphone.
+const ready = (ids) => ids.map(read).filter((d) => d.parts.length);
+function payload(decks) {
+  const scopes = new Set(decks.flatMap((d) => [d.id, d.folder && `dossier ${d.folder}`]));
+  return decks.length ? toPhone(decks.map(view), sets.all().filter((s) => ["quiz", "vraifaux", "erreur"].includes(s.kind) && scopes.has(s.scope))) : "";
+}
+
 function closeTransfer() {
   if (transfer?.awake !== undefined) powerSaveBlocker.stop(transfer.awake);
   transfer?.close();
@@ -434,18 +441,20 @@ const api = {
     for (const f of filePaths) annales.write({ id: randomUUID(), scope, name: path.parse(f).name, date: new Date().toISOString(), text: (await extract(f)).pages.map((p) => p.text).join("\n\n"), questions: null });
   },
   removeAnnale: (id) => annales.remove(id),
+  payload: (ids) => payload(ready(ids)),
+  results: importResults,
   openTransfer: async (ids) => {
     closeTransfer();
-    const decks = ids.map(read).filter((d) => d.parts.length);
-    const scopes = new Set(decks.flatMap((d) => [d.id, d.folder && `dossier ${d.folder}`]));
+    const decks = ready(ids);
     const count = new Set(decks.map((d) => d.folder)).size;
     const name = decks.length === 1 ? title(decks[0]) : `${count > 1 ? `${count} dossiers, ` : ""}${decks.length} cours`;
-    transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => ["quiz", "vraifaux", "erreur"].includes(s.kind) && scopes.has(s.scope))) : "", onResults: importResults, onPhone: () => send("phone") });
+    transfer = await openTransfer({ name, payload: payload(decks), onResults: importResults, onPhone: () => send("phone") });
     transfer.awake = powerSaveBlocker.start("prevent-display-sleep"); // un PC en veille ne répond plus au téléphone
     return Promise.all(transfer.urls.map(async (url) => ({ url, qr: await QRCode.toDataURL(url, { width: 280, margin: 2 }) })));
   },
   closeTransfer,
   allowPhone: () => allowPhone(process.execPath),
+  firewallStatus: () => firewallStatus().catch(() => ({ rule: null, closed: false, others: [] })),
   exportPhone: (id) => save(id, "html", toHTML),
   exportPDF: (id) => save(id, "pdf", pdf),
 };

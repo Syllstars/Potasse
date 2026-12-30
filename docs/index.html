@@ -17,9 +17,18 @@
   <h2>Ajouter un cours</h2>
   <p>Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le code avec l'appareil photo. Copie le cours, puis reviens ici.</p>
   <button class="main" id="paste">Coller le cours</button>
+  <button id="film">Filmer l'écran du PC</button>
   <label class="button">Choisir un fichier<input type="file" id="file" accept=".json,application/json"></label>
   <p id="add-status" role="alert"></p>
   <button id="close">Fermer</button>
+</dialog>
+<dialog id="cam">
+  <h2 id="cam-title"></h2>
+  <p id="cam-how"></p>
+  <video id="cam-video" playsinline muted></video>
+  <canvas id="cam-codes" aria-label="Codes à montrer au PC"></canvas>
+  <p id="cam-status" role="status"></p>
+  <button id="cam-close">Fermer</button>
 </dialog>
 <dialog id="already">
   <h2>Déjà sur ton téléphone</h2>

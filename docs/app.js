@@ -1,5 +1,5 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
-const VERSION = "0.9.0"; // la même que dans sw.js
+const VERSION = "0.10.0"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -215,11 +215,13 @@ function bilan(folder) {
   if (!courses().some(({ id, renamed }) => renamed || answers(id).length)) return main.append(el("p", "Fais un quiz ou des cartes mémoire : tes résultats s'afficheront ici.", "soft"));
   const steps = el("ol");
   steps.append(...["Touche « Copier pour le PC » ci-dessous.", "Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le code avec l'appareil photo.", "Sur la page qui s'ouvre, colle dans la case « Envoyer mon bilan »."].map((t) => el("li", t.replace(/« /g, "«\u00a0").replace(/ »/g, "\u00a0»"))));
-  main.append(el("h2", "Envoyer mon bilan au PC"), el("p", "Le PC reçoit tes réponses et les nouveaux noms de tes dossiers. Là-bas, tu pourras faire corriger tes exercices écrits et créer un examen sur tes points faibles.", "soft"), steps, el("button", "Copier pour le PC", { className: "main", onclick: copyResults }));
+  main.append(el("h2", "Envoyer mon bilan au PC"), el("p", "Le PC reçoit tes réponses et les nouveaux noms de tes dossiers. Là-bas, tu pourras faire corriger tes exercices écrits et créer un examen sur tes points faibles.", "soft"), steps, el("button", "Copier pour le PC", { className: "main", onclick: copyResults }),
+    el("button", "Sans Wi-Fi : montrer au PC", { className: "button", onclick: showResults }));
 }
 
+const results = () => JSON.stringify({ type: "potasse-resultats", cours: courses().map(({ id, folder, folderId, folderDate, renamed }) => ({ id, reponses: answers(id), ...(renamed && { folder, folderId, folderDate }) })) });
 async function copyResults(e) {
-  const text = JSON.stringify({ type: "potasse-resultats", cours: courses().map(({ id, folder, folderId, folderDate, renamed }) => ({ id, reponses: answers(id), ...(renamed && { folder, folderId, folderDate }) })) });
+  const text = results();
   try { await navigator.clipboard.writeText(text); e.target.textContent = "Copié ! Scanne maintenant le code du PC."; }
   catch { e.target.replaceWith(el("p", "Copie ce texte et colle-le sur la page du PC :"), el("textarea", text, { rows: 5, readOnly: true })); }
 }
@@ -359,6 +361,39 @@ const receive = async (get) => {
   } catch (e) { $("add-status").textContent = e.name === "NotAllowedError" ? "Autorise le collage, puis réessaie." : e.message; }
 };
 $("paste").onclick = () => receive(() => navigator.clipboard.readText());
+// Sans Wi-Fi : filmer les codes du PC, ou lui montrer ceux du bilan.
+let stopCam = () => {};
+function openCam(title, how, filming) {
+  $("cam-title").textContent = title;
+  $("cam-how").textContent = how;
+  $("cam-status").textContent = "";
+  $("cam-video").hidden = !filming;
+  $("cam-codes").hidden = filming;
+  $("cam").showModal();
+}
+$("cam").onclose = () => stopCam();
+$("cam-close").onclick = () => $("cam").close();
+$("film").onclick = async () => {
+  $("add").close();
+  openCam("Filmer l'écran du PC", "Sur le PC : « Envoyer vers l'iPhone », puis « Passer par la caméra ». Vise le carré en entier et ne bouge plus.", true);
+  const stop = new AbortController();
+  stopCam = () => stop.abort();
+  try {
+    const text = await (await import("./film.js")).watch($("cam-video"), (part) => { $("cam-status").textContent = `Reçu : ${Math.floor(part * 100)} %`; }, stop.signal);
+    if (text === undefined) return;
+    $("cam").close();
+    $("add-status").textContent = "";
+    $("add").showModal(); // receive() ferme cette fenêtre, ou y écrit l'erreur
+    await receive(() => text);
+  } catch (e) { $("cam-status").textContent = e.message; }
+};
+async function showResults() {
+  openCam("Montrer au PC", "Sur le PC : « Envoyer vers l'iPhone », « Passer par la caméra », puis « Recevoir le bilan ». Place cet écran devant sa caméra, à environ 20 cm.", false);
+  try {
+    const { toFrames, play } = await import("./film.js"), stop = play($("cam-codes"), await toFrames(results(), 300)); // caméra de PC, moins bonne : images plus simples
+    if ($("cam").open) stopCam = stop; else stop();
+  } catch (e) { $("cam-status").textContent = e.message; }
+}
 $("file").onchange = (e) => { const [f] = e.target.files; if (f) receive(() => f.text()).then(() => (e.target.value = "")); };
 $("close").onclick = () => $("add").close();
 navigator.serviceWorker?.register("sw.js");

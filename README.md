@@ -38,6 +38,8 @@ Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne v
 
 - Au bout de 20 secondes, Potasse propose le bouton « Autoriser le téléphone » : il ouvre le pare-feu de Windows à Potasse, seulement pour les appareils de ton réseau.
 - Si le lien s'ouvre dans Chrome, essaie-le dans Safari, ou autorise Chrome : Réglages de l'iPhone, « Confidentialité et sécurité », « Réseau local ».
+- Un antivirus comme Avast a son propre pare-feu : Potasse le détecte et affiche quoi y changer.
+- Sans Wi-Fi commun, ou s'il reste bloqué, clique sur « Passer par la caméra » : l'iPhone filme une suite de codes sur l'écran du PC (« Ajouter un cours », « Filmer l'écran du PC »). Pour le bilan, c'est la caméra du PC qui filme l'iPhone. Rien ne passe par un réseau.
 - Le PC et l'iPhone doivent être sur le même Wi-Fi, sans VPN, et la fenêtre du QR code doit rester ouverte.
 
 ## Changer de PC ou d'IA

@@ -1,6 +1,6 @@
 {
   "name": "potasse",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "type": "module",
   "main": "main.js",
   "dependencies": {
@@ -35,6 +35,8 @@
       "lib",
       "ui",
       "docs/reviser.js",
+      "docs/film.js",
+      "docs/qr",
       "docs/icon-180.png",
       "node_modules/**/*",
       "!node_modules/@node-llama-cpp/*-cuda*/**",

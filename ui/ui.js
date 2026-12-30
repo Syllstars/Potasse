@@ -453,6 +453,7 @@ on("#wifi", async () => {
 let codesTurn = Promise.resolve();
 const showCodes = (ids) => (codesTurn = codesTurn.catch(() => {}).then(() => makeCodes(ids)));
 async function makeCodes(ids) {
+  sentIds = ids;
   const codes = await potasse.openTransfer(ids);
   const showCode = () => { $("#qr").src = codes[0].qr; $("#url").textContent = codes[0].url; };
   showCode();
@@ -461,15 +462,69 @@ async function makeCodes(ids) {
   $("#other").hidden = codes.length < 2;
   $("#other").onclick = () => { codes.push(codes.shift()); showCode(); };
   clearTimeout(waitingPhone);
-  waitingPhone = setTimeout(() => { $("#phone").textContent = "Le téléphone n'est pas encore arrivé jusqu'au PC. Si sa page charge sans fin :"; $("#help").hidden = false; }, 20000);
+  waitingPhone = setTimeout(() => { $("#phone").textContent = "Le téléphone n'est pas encore arrivé jusqu'au PC. Si sa page charge sans fin :"; $("#help").hidden = false; explainWall(); }, 20000);
 }
+
+// Un antivirus avec son propre pare-feu bloque le téléphone même quand Windows l'autorise.
+async function explainWall() {
+  const { closed, others } = await potasse.firewallStatus(), box = $("#other-wall"), name = others[0], steps = el("ol");
+  box.hidden = !closed && !name;
+  if (box.hidden) return false;
+  const avast = /avast|avg/i.test(name ?? "");
+  steps.append(...(avast ? ["Ouvre " + name + ", puis « Protection » et « Pare-feu ».", "Onglet « Réseaux » : à côté de ton Wi-Fi, clique sur « Afficher les paramètres », puis « J'ai confiance dans ce réseau ». À faire seulement chez toi.", "Onglet « Applications », « Bloquée » : si Potasse y est, clique sur « Débloquer ».", "Scanne le code de nouveau."]
+    : name ? ["Ouvre " + name + " et cherche son pare-feu.", "Marque ton Wi-Fi comme réseau privé ou de confiance, seulement chez toi, ou autorise Potasse.", "Scanne le code de nouveau."]
+    : ["Ouvre « Sécurité Windows », puis « Pare-feu et protection du réseau ».", "Clique sur ton réseau actif et décoche « Bloque toutes les connexions entrantes ».", "Scanne le code de nouveau."]).map((t) => el("li", t)));
+  box.replaceChildren(el("p", name ? `Ce PC est protégé par ${name}. S'il a son propre pare-feu, il peut bloquer le téléphone, même quand Windows l'autorise :` : "Windows est réglé pour refuser toutes les connexions, même autorisées :"), steps);
+  return true;
+}
+
+// Sans réseau : l'iPhone filme les codes à l'écran, ou la caméra du PC filme ceux de l'iPhone pour recevoir le bilan.
+let sentIds = [], stopFilm = () => {};
+const film = () => import("../docs/film.js");
+async function showFilm() {
+  stopFilm();
+  $("#film-video").hidden = true;
+  $("#film-codes").hidden = !sentIds.length;
+  $("#film-turn").textContent = "Recevoir le bilan de l'iPhone";
+  $("#film-turn").onclick = () => receiveFilm();
+  $("#film-status").textContent = "";
+  $("#film-how").textContent = sentIds.length ? "Sur l'iPhone, ouvre Potasse, touche « Ajouter un cours », puis « Filmer l'écran du PC ». Vise le carré en entier et ne bouge plus." : "Aucun dossier coché.";
+  if (!$("#film").open) $("#film").showModal();
+  if (!sentIds.length) return;
+  const { toFrames, play, seconds } = await film(), frames = await toFrames(await potasse.payload(sentIds)), time = seconds(frames);
+  if (!$("#film").open) return;
+  $("#film-status").textContent = `Environ ${time < 90 ? `${time} secondes` : `${Math.round(time / 60)} minutes`}. Les codes tournent en boucle.${time > 90 ? " Coche moins de dossiers pour aller plus vite." : ""}`;
+  stopFilm = play($("#film-codes"), frames);
+}
+async function receiveFilm() {
+  stopFilm();
+  const stop = new AbortController();
+  stopFilm = () => stop.abort();
+  $("#film-codes").hidden = true;
+  $("#film-video").hidden = false;
+  $("#film-turn").textContent = "Revenir à l'envoi vers l'iPhone";
+  $("#film-turn").onclick = () => showFilm().catch(fail);
+  $("#film-how").textContent = "Sur l'iPhone, ouvre « Mon bilan », touche « Montrer au PC », puis place l'écran devant la caméra du PC, à environ 20 cm.";
+  $("#film-status").textContent = "En attente des codes…";
+  try {
+    const text = await (await film()).watch($("#film-video"), (part) => { $("#film-status").textContent = `Reçu : ${Math.floor(part * 100)} %`; }, stop.signal);
+    if (text !== undefined) $("#film-status").textContent = await potasse.results(text);
+  } catch (e) { $("#film-status").textContent = e.message; }
+  if (!stop.signal.aborted) $("#film-video").hidden = true;
+}
+$("#toFilm").onclick = () => showFilm().catch((e) => { $("#film-status").textContent = e.message; });
+$("#film-close").onclick = () => $("#film").close();
+$("#film").onclose = () => stopFilm();
 let waitingPhone; // l'aide s'affiche si le téléphone n'arrive pas
 const phoneDone = () => { clearTimeout(waitingPhone); waitingPhone = 0; $("#help").hidden = true; };
 potasse.onPhone(() => { phoneDone(); $("#phone").textContent = "Téléphone connecté. Continue sur son écran."; });
 $("#allow").onclick = async () => {
   $("#allow").disabled = true;
   $("#phone").textContent = "Réponds à la question de Windows…";
-  try { await potasse.allowPhone(); $("#phone").textContent = "C'est autorisé. Recharge la page du téléphone, ou scanne le code de nouveau."; } catch (e) { $("#phone").textContent = e.message; }
+  try {
+    await potasse.allowPhone();
+    $("#phone").textContent = await explainWall() ? "Windows laisse passer le téléphone, mais il reste un réglage à changer, ci-dessous." : "Windows laisse passer le téléphone. Recharge sa page, ou scanne le code de nouveau.";
+  } catch (e) { $("#phone").textContent = e.message; }
   $("#allow").disabled = false;
 };
 $("#done").onclick = () => $("#transfer").close();

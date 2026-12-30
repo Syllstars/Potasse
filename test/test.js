@@ -11,9 +11,12 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { extract, chunk } from "../lib/extract.js";
 import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, readVerdicts, readAnswers, toCheck, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
-import { openTransfer, rank, firewallScript, powershell } from "../lib/transfer.js";
+import { openTransfer, rank, firewallScript, firewallStatus, powershell } from "../lib/transfer.js";
 import { newer, isNewer } from "../lib/update.js";
 import { download } from "../lib/model.js";
+import { toFrames, collector } from "../docs/film.js";
+import encodeQR from "../docs/qr/index.js";
+import decodeQR from "../docs/qr/decode.js";
 import { mapSVG } from "../lib/map.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { toHTML, toPhone } from "../lib/export.js";
@@ -326,4 +329,23 @@ test("mise à jour : même numéro partout, version comparée, installateur vér
     await download(found, target, () => {});
     assert.deepEqual(fs.readFileSync(target), exe);
   } finally { server.close(); fs.rmSync(dir, { recursive: true }); }
+});
+
+test("passe un cours par une suite de QR codes, dans le désordre, sans mélanger deux envois", async () => {
+  const text = JSON.stringify({ cours: Array.from({ length: 300 }, (_, i) => `Leçon ${i} : œuvre, « ${Math.random()} »`) });
+  const frames = await toFrames(text), other = await toFrames("autre envoi"), got = collector();
+  assert.ok(frames.length > 5 && other.length === 1);
+  got.add(other[0]);
+  for (const f of [...frames.slice(3), "https://exemple.fr", ...frames]) got.add(f);
+  assert.equal(await got.text(), text);
+  const rows = encodeQR(frames[0], "raw", { ecc: "low", border: 4, encoding: "alphanumeric" }), n = rows.length, data = new Uint8Array(n * n * 4 * 16);
+  for (let y = 0; y < n * 4; y++) for (let x = 0; x < n * 4; x++) data.fill(rows[y >> 2][x >> 2] ? 0 : 255, (y * n * 4 + x) * 4, (y * n * 4 + x) * 4 + 4);
+  assert.equal(decodeQR({ width: n * 4, height: n * 4, data }), frames[0]);
+});
+
+test("dit ce qui peut bloquer le téléphone sous Windows", { skip: process.platform !== "win32" }, async () => {
+  const status = await firewallStatus();
+  console.log("Pare-feu :", JSON.stringify(status));
+  assert.equal(typeof status.rule, "boolean");
+  assert.ok(Array.isArray(status.others));
 });
