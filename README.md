@@ -53,7 +53,7 @@ Dans « Réglages », en bas à gauche :
 - **Sauvegarder** met tous les cours, quiz et résultats dans un fichier. Copie-le sur une clé USB, installe Potasse sur le nouveau PC, puis choisis « Reprendre une sauvegarde ». Ce qui est déjà sur le nouveau PC n'est pas modifié.
 - **Sauvegarde automatique** : une copie par jour d'utilisation, dans le dossier `Potasse` de l'utilisateur, ou sur une clé USB si tu la choisis. Seules les trois dernières sont gardées. « Reprendre une sauvegarde » les ouvre aussi.
 - **Taille du texte** : normale, grande ou très grande. Sur l'iPhone, elle se règle en bas de l'accueil.
-- **L'IA** : un modèle plus puissant peut être téléchargé si le PC a 16 Go de mémoire. On peut aussi ajouter un autre modèle au format .gguf. Potasse l'essaie d'abord et garde l'ancien s'il ne marche pas.
+- **L'IA** : un modèle plus puissant peut être téléchargé si le PC a 16 Go de mémoire. On peut aussi ajouter un autre modèle au format .gguf. Potasse l'essaie d'abord et garde l'ancien s'il ne marche pas. Sur un PC avec une carte graphique d'au moins 6 Go, l'IA tourne dessus, et les réglages indiquent le modèle conseillé : jusqu'au modèle Expert (17 Go à télécharger) avec une carte de 20 Go.
 
 ## Mettre à jour
 

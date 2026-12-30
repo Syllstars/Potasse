@@ -1,6 +1,6 @@
 {
   "name": "potasse",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "main": "main.js",
   "dependencies": {
@@ -40,7 +40,6 @@
       "docs/icon-180.png",
       "node_modules/**/*",
       "!node_modules/@node-llama-cpp/*-cuda*/**",
-      "!node_modules/@node-llama-cpp/*-vulkan/**",
       "!node_modules/@node-llama-cpp/{linux,mac,win-arm64}*/**",
       "!node_modules/@napi-rs/canvas-linux-*/**",
       "!node_modules/@tesseract.js-data/fra/4.0.0/**",

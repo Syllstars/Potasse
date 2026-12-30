@@ -11,6 +11,7 @@ import { readResults, merge, review, weak } from "./lib/bilan.js";
 import { openTransfer, allowPhone, firewallStatus } from "./lib/transfer.js";
 import { linked, toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download, MODELS } from "./lib/model.js";
+import { videoMemory, suits, advised, ENOUGH } from "./lib/gpu.js";
 import { newer } from "./lib/update.js";
 import { autoBackup, lastBackup, pack, unpack, restore } from "./lib/backup.js";
 import { title } from "./lib/title.js";
@@ -35,7 +36,12 @@ app.setAppUserModelId("fr.exopont.app"); // sinon Windows n'affiche pas les noti
 const models = () => [...MODELS, ...(settings.own ? [{ id: "perso", file: "modele-perso.gguf", name: settings.own, note: "Ajouté par toi.", ram: 0 }] : [])];
 const modelPath = ({ file }) => path.join(DATA, file);
 const installed = (model) => fs.existsSync(modelPath(model));
-const current = () => models().find((m) => m.id === settings.model && installed(m)) ?? MODELS[0];
+// Carte graphique. `gpuTrial` reste écrit si Potasse plante pendant que l'IA s'y charge : au lancement suivant, elle s'en passe.
+if (settings.gpuTrial) saveSettings({ gpu: false, gpuTrial: undefined, pace: undefined });
+let gpuFailed = false;
+const pc = () => ({ ram: os.totalmem() / 2 ** 30, vram: settings.vram ?? 0, gpu: !gpuFailed && settings.gpu !== false && (settings.vram ?? 0) >= ENOUGH });
+const gpuKnown = videoMemory().then((vram) => { if (vram !== settings.vram) saveSettings({ vram }); }).catch(console.error);
+const current = () => models().find((m) => m.id === settings.model && installed(m) && (!m.vram || suits(m, pc()))) ?? MODELS[0];
 const MODEL = () => process.env.EXOPONT_MODEL ?? modelPath(current());
 
 // L'application s'appelait Exopont : reprend ses cours et son IA déjà téléchargée, sans copie (même disque).
@@ -95,7 +101,30 @@ function announce(news) {
   note.show();
 }
 
-const engine = () => (ai ??= loadAI(MODEL()).catch((e) => { ai = null; throw e; }));
+// Charge un modèle et lui pose une question sur la carte graphique si elle suffit. Au moindre échec, Potasse continue sur le processeur.
+async function load(file) {
+  const { gpu } = pc();
+  if (!gpu) return loadAI(file);
+  saveSettings({ gpuTrial: Date.now() });
+  let loaded;
+  try {
+    loaded = await loadAI(file, true);
+    if (!loaded.onGpu) throw new Error("La carte graphique ne peut pas servir à l'IA.");
+    await test(loaded);
+    return loaded;
+  } catch (e) {
+    await loaded?.close().catch(console.error);
+    gpuFailed = true;
+    throw e;
+  } finally { saveSettings({ gpuTrial: undefined }); }
+}
+const test = (ready) => ready.correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "Deux cellules identiques.");
+const engine = () => (ai ??= gpuKnown.then(() => load(MODEL())).catch((e) => {
+  if (!gpuFailed) throw e;
+  console.error(e);
+  saveSettings({ pace: undefined });
+  return load(MODEL()); // l'IA d'avant, si celle-ci avait besoin de la carte
+}).catch((e) => { ai = null; throw e; }));
 
 // Un cours à la fois : il se termine, synthèse comprise, avant le suivant.
 function generate(id) {
@@ -177,12 +206,16 @@ async function useModel(id) {
   job?.controller.abort();
   while (job) await new Promise((done) => setTimeout(done, 100));
   await ai?.then((a) => a.close()).catch(console.error);
-  const trial = (ai = loadAI(modelPath(model)));
+  const attempt = () => (ai = load(modelPath(model)));
+  let trial = attempt();
   try {
-    await (await trial).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "Deux cellules identiques.");
+    // Un modèle qui n'a pas besoin de la carte graphique a droit à un second essai sans elle.
+    await trial.catch((e) => { if (!gpuFailed || model.vram) throw e; return (trial = attempt()); });
+    await test(await trial);
     saveSettings({ model: id, pace: undefined });
   } catch (e) {
     ai = null;
+    if (model.vram) gpuFailed = false; // trop gros pour la carte : l'ancien modèle, lui, y a peut-être sa place
     await trial.then((a) => a.close()).catch(() => {});
     throw new Error("Ce modèle ne marche pas avec Potasse sur ce PC. L'ancien est gardé.", { cause: e });
   } finally {
@@ -432,7 +465,14 @@ const api = {
     if (!model) throw new Error("Modèle inconnu.");
     return (downloading ??= download(model, modelPath(model), (p) => send("download", p)).finally(() => { downloading = null; }));
   },
-  models: () => ({ ram: Math.round(os.totalmem() / 2 ** 30), list: models().map((m) => ({ id: m.id, name: m.name, note: m.note, size: m.size, enough: os.totalmem() / 2 ** 30 >= m.ram, installed: installed(m), used: m.id === current().id && installed(m) })) }),
+  models: async () => {
+    await gpuKnown;
+    const best = advised(MODELS, pc()), { vram } = pc();
+    // Un modèle réservé à une grosse carte n'apparaît pas sur les autres PC.
+    return { ram: Math.round(os.totalmem() / 2 ** 30), vram: vram >= ENOUGH ? vram : 0, gpu: settings.gpu !== false, failed: gpuFailed, list: models().filter((m) => !m.vram || installed(m) || vram >= m.vram).map((m) => ({ id: m.id, name: m.name, note: m.note, size: m.size, enough: suits(m, pc()), advised: m.id === best, installed: installed(m), used: m.id === current().id && installed(m) })) };
+  },
+  // Pris en compte au prochain lancement : le moteur ne démarre qu'une fois.
+  useGpu: (on) => { saveSettings({ gpu: !!on, pace: undefined }); },
   useModel,
   addModel: async () => {
     const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters: [{ name: "Modèle d'IA", extensions: ["gguf"] }], properties: ["openFile"] });
@@ -448,6 +488,7 @@ const api = {
   removeModel: (id) => {
     const model = models().find((m) => m.id === id);
     if (!model || model.id === current().id) throw new Error("Ce modèle est utilisé.");
+    if (id === "standard" && current().vram) throw new Error("Garde le modèle Standard : il prend le relais si la carte graphique ne répond plus.");
     fs.rmSync(modelPath(model), { force: true });
     if (id === "perso") saveSettings({ own: undefined });
   },
@@ -556,6 +597,7 @@ for (const [name, handler] of Object.entries(api))
 async function quit(code = 0) {
   app.releaseSingleInstanceLock(); // rouvrir tout de suite doit marcher
   waiting.length = 0;
+  if (Date.now() - settings.gpuTrial < 180e3) saveSettings({ gpuTrial: undefined }); // fermé pendant le chargement : pas une panne
   job?.controller.abort();
   await Promise.race([(ai ? ai.then((a) => a.close()) : Promise.resolve()).then(releaseEngine).catch(console.error), new Promise((done) => setTimeout(done, 5000))]);
   app.exit(code);
@@ -565,7 +607,7 @@ async function quit(code = 0) {
 async function check() {
   try {
     const title = await win.webContents.executeJavaScript("potasse.state().then(() => document.querySelector('h1').textContent)");
-    const { cpuMathCores } = await engineReady();
+    const { cpuMathCores } = await engineReady(true); // sans carte graphique, comme ici, le moteur doit repasser sur le processeur
     const { createCanvas } = await import("@napi-rs/canvas");
     const canvas = createCanvas(600, 120), ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 600, 120);

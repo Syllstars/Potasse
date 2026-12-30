@@ -654,12 +654,14 @@ $("#backupFolder").onclick = () => act("", potasse.backupFolder);
 $("#zoom").onchange = (e) => potasse.zoom(+e.target.value).catch(fail);
 async function showModels() {
   await showBackup();
-  const { ram, list } = await potasse.models(), busy = "Potasse essaie ce modèle, cela peut prendre quelques minutes…";
-  $("#ram").textContent = `Ce PC a ${ram} Go de mémoire. Changer de modèle ne touche pas à tes cours.`;
+  const { ram, vram, gpu, failed, list } = await potasse.models(), busy = "Potasse essaie ce modèle, cela peut prendre quelques minutes…";
+  $("#ram").textContent = `Ce PC a ${ram} Go de mémoire${vram ? ` et une carte graphique de ${vram} Go` : ""}. Changer de modèle ne touche pas à tes cours.${failed ? " La carte graphique n'a pas marché cette fois : l'IA tourne sur le processeur." : ""}`;
+  $("#gpuLine").hidden = !vram;
+  $("#gpu").checked = gpu;
   const use = (m) => async () => { await potasse.useModel(m.id); return `Potasse utilise maintenant le modèle « ${m.name} ».`; };
   $("#models").replaceChildren(...list.map((m) => {
     const box = el("div", "", "model"), text = el("div");
-    text.append(el("b", m.name), el("small", m.enough ? m.note : `${m.note} Ce PC n'en a pas assez.`));
+    text.append(el("b", m.advised ? `${m.name} (conseillé pour ce PC)` : m.name), el("small", m.enough ? m.note : `${m.note} Ce PC ne le permet pas.`));
     box.append(text);
     if (m.used) box.append(el("span", "Utilisé", "soft"));
     else if (m.installed) box.append(el("button", "Effacer", { onclick: () => act("", async () => { await potasse.removeModel(m.id); return "Modèle effacé du disque."; }) }), el("button", "Utiliser", { onclick: () => act(busy, use(m)) }));
@@ -667,6 +669,7 @@ async function showModels() {
     return box;
   }));
 }
+$("#gpu").onchange = (e) => act("", async () => { await potasse.useGpu(e.target.checked); return "Ce sera fait au prochain lancement de Potasse."; });
 // Petit guide : tout seul au premier lancement, puis depuis les réglages.
 $("#closeGuide").onclick = () => { localStorage.setItem("guide", "vu"); $("#guide").close(); };
 $("#showGuide").onclick = () => { $("#options").close(); $("#guide").showModal(); };

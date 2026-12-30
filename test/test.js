@@ -13,7 +13,8 @@ import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, readVerdicts, rea
 import { readResults, merge, review, weak } from "../lib/bilan.js";
 import { openTransfer, rank, firewallScript, firewallStatus, powershell } from "../lib/transfer.js";
 import { newer, isNewer } from "../lib/update.js";
-import { download } from "../lib/model.js";
+import { download, MODELS } from "../lib/model.js";
+import { gigabytes, videoMemory, suits, advised } from "../lib/gpu.js";
 import { toFrames, collector } from "../docs/film.js";
 import encodeQR from "../docs/qr/index.js";
 import decodeQR from "../docs/qr/decode.js";
@@ -429,4 +430,16 @@ test("trouve les passages qui répondent à une question", () => {
   assert.equal(found[0].lieu, "page 3");
   assert.match(found[0].text, /trois ions sodium/);
   assert.deepEqual(search(decks, "Qui était Napoléon ?"), []);
+});
+
+test("conseille l'IA selon la carte graphique, et rien sur un PC modeste", async () => {
+  const pc = (ram, vram) => ({ ram, vram, gpu: vram >= 6 });
+  assert.equal(gigabytes("21458059264\r\n"), 20);
+  assert.equal(gigabytes("\r\n"), 0);
+  assert.equal(advised(MODELS, pc(31.1, 20)), "expert");
+  assert.equal(advised(MODELS, pc(31.1, 16)), "puissant");
+  assert.equal(advised(MODELS, pc(15.8, 0)), undefined);
+  assert.equal(advised(MODELS, { ...pc(31.1, 20), gpu: false }), undefined);
+  assert.deepEqual(MODELS.filter((m) => suits(m, pc(15.8, 2))).map((m) => m.id), ["standard", "puissant"]);
+  assert.equal(typeof await videoMemory(), "number"); // la vraie commande, sous Windows
 });
