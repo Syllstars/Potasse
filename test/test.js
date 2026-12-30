@@ -293,6 +293,7 @@ test("le PDF garde des couleurs claires en thème sombre", () => {
 
 test("lit la relecture des phrases à corriger", () => {
   assert.deepEqual(readVerdicts("1. FAUSSE\n**2** : MÊME\n3 fausse", 3).verdicts, ["FAUSSE", "MEME", "FAUSSE"]);
+  assert.deepEqual(readVerdicts("1. La date change : FAUSSE\n2. Même sens, MEME", 2).verdicts, ["FAUSSE", "MEME"]);
   assert.throws(() => readVerdicts("1. FAUSSE", 2), /phrase 2/);
 });
 
@@ -456,4 +457,17 @@ test("rappelle les entraînements jamais faits et le téléphone en retard", () 
   assert.equal(unsent([deck], [quiz(12), quiz(3), quiz(9, "examen")], { a: day(10) }, now), null);
   assert.deepEqual(unsent([deck, { id: "b", parts: [1], date: day(8) }], [quiz(9), quiz(12)], { a: day(10) }, now), { n: 2, days: 9 });
   for (const [name, text] of reminders) assert.equal(fs.readFileSync(at("../docs/rappels/" + name), "utf8"), text);
+});
+
+test("explique pourquoi la réponse donnée est fausse", () => {
+  const { verdict } = shared("verdict"), vf = { t: "v", choix: ["Vrai", "Faux"], bonne: 1, question: "Les ordres sont le clergé, le peuple et le tiers état.", explication: "Les ordres sont le clergé, la noblesse et le tiers état." };
+  assert.equal(verdict(vf, 0), "Tu as répondu « Vrai », mais cette phrase est fausse. Elle dit « le peuple », alors que le cours dit « la noblesse ». La phrase juste : " + vf.explication);
+  assert.equal(verdict({ ...vf, pourquoi: "Le peuple n'est pas un ordre." }, 1), "Cette phrase est fausse. Le peuple n'est pas un ordre. La phrase juste : " + vf.explication);
+  assert.match(verdict({ ...vf, bonne: 0 }, 1), /cette phrase est vraie/);
+  assert.equal(verdict({ t: "q", choix: ["A", "B"], bonne: 1, explication: "Parce que." }, 0), "Tu as choisi « A », mais la bonne réponse est « B ». Parce que.");
+  // Gardée seulement si elle n'invente pas de chiffre et ne répète pas la phrase.
+  const pair = (pourquoi) => trueOrFalse(Array(2).fill({ juste: "La récolte de 1788 est mauvaise.", fausse: "La récolte de 1788 est bonne.", pourquoi }), "La récolte de 1788 est mauvaise.").find((q) => q.bonne).pourquoi;
+  assert.equal(pair("L'extrait dit que cette récolte est désastreuse et mauvaise."), "Le cours dit que cette récolte est désastreuse et mauvaise.");
+  assert.equal(pair("Le cours dit que la récolte de 1790 est mauvaise."), undefined);
+  assert.equal(pair("La récolte de 1788 est bonne."), undefined);
 });

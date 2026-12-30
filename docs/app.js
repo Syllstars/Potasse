@@ -405,7 +405,7 @@ function exercises(decks) {
     box.append(el("small", part.titre), el("p", x.enonce, { className: "q" }), area, el("button", "Voir ce qu'il fallait dire", { onclick: (e) => {
       const ul = el("ul");
       ul.append(...x.attendus.map((a) => el("li", a)));
-      e.target.replaceWith(ul, ...why({ ...x, lieu: part.lieu }));
+      e.target.replaceWith(ul, ...why({ ...x, lieu: part.lieu, doc: deck.name }));
     } }));
     box.append(report({ ...x, t: "e", id: deck.id, p, i }, record, () => box.remove()));
     main.append(box);

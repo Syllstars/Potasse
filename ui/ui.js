@@ -406,7 +406,7 @@ async function exam(box, set, decks) {
       label.append(el("input", "", { type: "radio", name: key + n, checked: q.answer === k, disabled: !!paper.done, onchange: () => { q.answer = k; keep(); } }), " " + c);
       node.append(label);
     });
-    if (paper.done) node.append(el("p", `${q.answer === q.bonne ? "Juste." : q.answer === undefined ? "Pas de réponse." : "Faux."} ${q.explication}`), ...why(q));
+    if (paper.done) node.append(el("p", `${q.answer === q.bonne ? "Juste." : q.answer === undefined ? "Pas de réponse." : "Faux."} ${q.answer === undefined ? q.explication : verdict(q, q.answer)}`), ...why(q));
     return node;
   });
   const writtenNodes = written.map((e, n) => {

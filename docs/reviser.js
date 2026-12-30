@@ -18,7 +18,7 @@ function questions(decks, t) {
       if (LISTS[t] === "quiz" && typeOf(item) !== t) return [];
       const a = last.get(`${saved(t)}${p}/${i}`);
       if (item.retire || a?.non) return []; // signalée comme fausse, ici ou sur l'autre appareil
-      return { ...item, t, id, p, i, lieu: part.lieu, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
+      return { ...item, t, id, p, i, lieu: part.lieu, doc: name, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
     }));
   }).sort((a, b) => a.rank - b.rank || a.mix - b.mix);
 }
@@ -151,10 +151,27 @@ function report(item, record, done) {
 }
 
 // Le passage du cours d'où vient la question : on comprend sans quitter l'entraînement.
-function why({ extrait, lieu }) {
-  if (!extrait) return [];
+// Ce que l'élève lit après sa réponse à un quiz ou à un vrai ou faux : pourquoi la sienne est fausse, puis la bonne.
+function verdict({ t, choix, bonne, explication, pourquoi, question }, k) {
+  const wrong = k !== bonne;
+  if (t !== "v") return (wrong ? `Tu as choisi « ${choix[k]} », mais la bonne réponse est « ${choix[bonne]} ». ` : "") + explication;
+  if (!bonne) return wrong ? "Tu as répondu « Faux », mais cette phrase est vraie : ton cours le dit." : "Cette phrase est vraie.";
+  return `${wrong ? "Tu as répondu « Vrai », mais cette phrase est fausse." : "Cette phrase est fausse."} ${pourquoi || changed(question, explication)} La phrase juste : ${explication}`;
+}
+// Sans explication de l'IA (questions déjà créées) : les mots qui changent entre la phrase fausse et la phrase juste.
+function changed(wrong, right) {
+  const a = wrong.split(/\s+/), b = right.split(/\s+/);
+  while (a.length && a[0] === b[0]) { a.shift(); b.shift(); }
+  while (a.length && a.at(-1) === b.at(-1)) { a.pop(); b.pop(); }
+  const clean = (w) => w.join(" ").replace(/[.,;:!?]+$/, "");
+  return a.length && b.length && a.length + b.length < 13 ? `Elle dit « ${clean(a)} », alors que le cours dit « ${clean(b)} ».` : "";
+}
+
+function why({ extrait, lieu, doc }) {
+  lieu = [doc && `« ${doc} »`, lieu].filter(Boolean).join(", ");
+  if (!extrait && !lieu) return [];
   const node = el("div", "", "why");
-  node.append(el("b", lieu ? `Dans ton cours, ${lieu}` : "Dans ton cours"), el("p", `«\u00a0${extrait}\u00a0»`));
+  node.append(el("b", lieu ? `Dans ton cours, ${lieu}` : "Dans ton cours"), ...(extrait ? [el("p", `«\u00a0${extrait}\u00a0»`)] : []));
   return [node];
 }
 
@@ -303,7 +320,7 @@ function revise(box, items, record, again, end, key, decks) {
     const { form, field } = write(item, "Le bon mot", (typed) => {
       for (const w of words) { w.node.disabled = true; if (w.bad) w.node.classList.add("f"); }
       const found = !!chosen?.bad, ok = found && typed !== null && check(typed, [right], [wrong]);
-      return { ok, title: found && !ok ? "Bon endroit, mais pas le bon mot." : undefined, text: `La phrase juste : ${item.explication}` };
+      return { ok, title: found && !ok ? "Bon endroit, mais pas le bon mot." : undefined, text: `${item.pourquoi || `Elle dit « ${wrong} », alors que le cours dit « ${right} ».`} La phrase juste : ${item.explication}` };
     });
     form.hidden = true;
     const skip = el("button", "Je ne sais pas", { onclick: () => { skip.remove(); form.hidden = false; form.lastChild.click(); } });
@@ -331,7 +348,7 @@ function revise(box, items, record, again, end, key, decks) {
       buttons[item.bonne].classList.add("v");
       if (!ok) buttons[k].classList.add("f");
       const go = el("button", at + 1 < queue.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie.", ok ? "bravo" : "courage"), ...why(item), go, report(item, record, drop));
+      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", verdict(item, k), ok ? "bravo" : "courage"), ...why(item), go, report(item, record, drop));
       go.scrollIntoView({ block: "nearest" });
     } }); b.append(...((item.t === "v") ? [] : [el("b", "ABCDEF"[k])]), el("span", c)); return b; });
     if ((item.t === "v")) { const two = el("div", "", "two"); two.append(...buttons); box.append(two); } else box.append(...buttons);
