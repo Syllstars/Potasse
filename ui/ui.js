@@ -547,6 +547,21 @@ $("#closeGuide").onclick = () => { localStorage.setItem("guide", "vu"); $("#guid
 $("#showGuide").onclick = () => { $("#options").close(); $("#guide").showModal(); };
 on("#settings", async () => { $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
 $("#theme").onchange = (e) => potasse.theme(e.target.value).catch(fail);
+
+// Version affichée, et bouton seulement s'il y en a une plus récente. Sans Internet, l'application ne dit pas qu'elle est à jour.
+async function checkVersion() {
+  const { version, newer } = await potasse.version();
+  $("#version").textContent = `Version ${version}${newer === null ? ", à jour" : ""}`;
+  $("#update").hidden = !newer;
+  if (newer && !$("#update").disabled) $("#update").textContent = `Mettre à jour (${newer})`;
+}
+potasse.onUpdate((p) => { $("#update").textContent = `Téléchargement… ${Math.floor(p * 100)} %`; });
+on("#update", async () => {
+  $("#update").disabled = true;
+  try { $("#update").textContent = "Téléchargement…"; await potasse.update(); } finally { $("#update").disabled = false; checkVersion(); }
+});
+checkVersion();
+setInterval(checkVersion, 6 * 3600e3);
 $("#closeOptions").onclick = () => $("#options").close();
 $("#backup").onclick = () => act("", potasse.backup);
 $("#restore").onclick = () => act("", potasse.restore);

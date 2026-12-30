@@ -2,6 +2,8 @@ import { pack, unpack, restore } from "../lib/backup.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
+import http from "node:http";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
@@ -10,6 +12,8 @@ import { extract, chunk } from "../lib/extract.js";
 import { clean, cleanQuiz, keepGood, trueOrFalse, findMistake, readVerdicts, readAnswers, toCheck, cleanCorrection, parseLines } from "../lib/ai.js";
 import { readResults, merge, review, weak } from "../lib/bilan.js";
 import { openTransfer, rank, firewallScript, powershell } from "../lib/transfer.js";
+import { newer, isNewer } from "../lib/update.js";
+import { download } from "../lib/model.js";
 import { mapSVG } from "../lib/map.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { toHTML, toPhone } from "../lib/export.js";
@@ -297,4 +301,29 @@ test("une question signalée disparaît partout, sans décaler les autres", () =
   const [row] = review(deck);
   assert.deepEqual([row.total, row.taux, row.missed], [1, 1, []]);
   assert.doesNotMatch(toHTML(deck), /Fausse/);
+});
+
+test("mise à jour : même numéro partout, version comparée, installateur vérifié", async () => {
+  const read = (f) => fs.readFileSync(at("../" + f), "utf8"), { version } = JSON.parse(read("package.json"));
+  assert.match(read("docs/sw.js"), new RegExp(`"potasse-${version}"`));
+  assert.match(read("docs/app.js"), new RegExp(`VERSION = "${version}"`));
+  assert.ok(isNewer("0.10.0", "0.9.0") && !isNewer("0.9.0", "0.9.0") && !isNewer("0.8.0", "0.9.0"));
+  const exe = Buffer.from("installateur"), sha = createHash("sha256").update(exe).digest("hex");
+  const server = http.createServer((req, res) => {
+    if (req.url === "/exe") return res.end(exe);
+    if (req.url === "/rien") return res.writeHead(404).end();
+    res.end(JSON.stringify({ tag_name: "v1.2.0", assets: [{ name: "Potasse-Installation.exe", size: exe.length, digest: "sha256:" + sha, browser_download_url: `http://127.0.0.1:${server.address().port}/exe` }] }));
+  }).listen(0, "127.0.0.1");
+  await new Promise((done) => server.once("listening", done));
+  const url = `http://127.0.0.1:${server.address().port}/`, dir = fs.mkdtempSync(path.join(os.tmpdir(), "maj-")), target = path.join(dir, "a.exe");
+  try {
+    assert.equal(await newer("1.2.0", url), null);
+    await assert.rejects(newer("0.9.0", url + "rien"), /publiée/);
+    const found = await newer("0.9.0", url);
+    assert.equal(found.version, "1.2.0");
+    await assert.rejects(download({ ...found, sha256: "0".repeat(64) }, target, () => {}), /abîmé/);
+    assert.ok(!fs.existsSync(target));
+    await download(found, target, () => {});
+    assert.deepEqual(fs.readFileSync(target), exe);
+  } finally { server.close(); fs.rmSync(dir, { recursive: true }); }
 });

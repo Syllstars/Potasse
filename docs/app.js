@@ -1,4 +1,5 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
+const VERSION = "0.9.0"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -132,11 +133,41 @@ const courseButton = ({ id, name }) => {
   return mark(b, fresh((s) => s.scope === id) + isNew(id));
 };
 
+// Numéro de version en bas de l'accueil, et bouton en haut seulement s'il y a plus récent. Sans Internet, on ne dit pas « à jour ».
+const about = el("p", `Version ${VERSION}`, { className: "soft" }), update = el("button", "", { className: "main", hidden: true });
+about.setAttribute("role", "status");
+async function checkVersion() {
+  try {
+    const online = /"potasse-([\d.]+)"/.exec(await (await fetch("sw.js", { cache: "no-store" })).text())[1];
+    update.hidden = online === VERSION;
+    update.textContent = `Mettre à jour (${online})`;
+    about.textContent = `Version ${VERSION}${online === VERSION ? ", à jour" : ""}`;
+  } catch { about.textContent = `Version ${VERSION}. Sans Internet, impossible de voir s'il y a plus récent.`; }
+}
+// Les cours et les réponses sont rangés à part : seule l'application change.
+update.onclick = async () => {
+  update.disabled = true;
+  update.textContent = "Mise à jour…";
+  try {
+    const known = await navigator.serviceWorker.ready, found = await known.update();
+    const next = found.installing ?? found.waiting;
+    if (next) await new Promise((done, fail) => {
+      const look = () => (next.state === "activated" ? done() : next.state === "redundant" ? fail() : 0);
+      next.onstatechange = look;
+      look();
+    });
+    location.reload();
+  } catch { update.textContent = "Échec : vérifie Internet, puis réessaie"; }
+  update.disabled = false;
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
+checkVersion();
+
 function home() {
   top("Potasse");
   const list = courses().sort((a, b) => byName(a.name, b.name));
   const folders = [...new Set(list.map((c) => c.folder).filter(Boolean))].sort(byName);
-  main.replaceChildren(...folders.map((folder) => {
+  main.replaceChildren(update, ...folders.map((folder) => {
     const n = list.filter((c) => c.folder === folder).length, b = el("button", folder, { onclick: () => openFolder(folder) });
     b.append(el("small", `${n} document${n > 1 ? "s" : ""}`));
     const scopes = ["dossier " + folder, ...list.filter((c) => c.folder === folder).map((c) => c.id)];
@@ -148,6 +179,7 @@ function home() {
   if (list.length) main.append(el("button", "Mon bilan", { className: "button", onclick: () => bilan() }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
   if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { await addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
+  main.append(about);
 }
 
 // Le bilan de tous les cours, ou d'un seul dossier.

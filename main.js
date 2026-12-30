@@ -11,6 +11,7 @@ import { readResults, merge, review, weak } from "./lib/bilan.js";
 import { openTransfer, allowPhone } from "./lib/transfer.js";
 import { toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download, MODELS } from "./lib/model.js";
+import { newer } from "./lib/update.js";
 import { pack, unpack, restore } from "./lib/backup.js";
 import { title } from "./lib/title.js";
 
@@ -414,6 +415,18 @@ const api = {
     annales: kind === "examen" ? annales.all().filter((a) => a.scope === scope).map(({ id, name }) => ({ id, name })) : [],
   }),
   createSet,
+  // { version, newer: numéro plus récent ou null }, `newer` absent si on n'a pas pu vérifier.
+  version: async () => ({ version: app.getVersion(), ...(await newer(app.getVersion()).then((found) => ({ newer: found?.version ?? null }), () => ({}))) }),
+  update: async () => {
+    if (creating.length) throw new Error("Un entraînement est en cours de création. Attends qu'il soit prêt, puis mets à jour.");
+    const found = await newer(app.getVersion());
+    if (!found) return;
+    const target = path.join(app.getPath("temp"), `Potasse-Installation-${found.version}.exe`);
+    await download(found, target, (p) => send("update", p));
+    const failed = await shell.openPath(target);
+    if (failed) throw new Error(failed);
+    await quit(); // l'installateur remplace l'application, puis la rouvre ; une fiche en préparation reprendra
+  },
   scored: (id, score) => { const set = sets.read(id); set.scores.push({ ...score, d: new Date().toISOString() }); sets.write(set); },
   removeSet: (id) => sets.remove(id),
   addAnnale: async (scope) => {

@@ -47,6 +47,10 @@ Dans « Réglages », en bas à gauche :
 - **Sauvegarder** met tous les cours, quiz et résultats dans un fichier. Copie-le sur une clé USB, installe Potasse sur le nouveau PC, puis choisis « Reprendre une sauvegarde ». Ce qui est déjà sur le nouveau PC n'est pas modifié.
 - **L'IA** : un modèle plus puissant peut être téléchargé si le PC a 16 Go de mémoire. On peut aussi ajouter un autre modèle au format .gguf. Potasse l'essaie d'abord et garde l'ancien s'il ne marche pas.
 
+## Mettre à jour
+
+Le numéro de version est affiché en bas à gauche sur le PC, et en bas de l'accueil sur l'iPhone. S'il y a plus récent, un bouton « Mettre à jour » apparaît, puis disparaît une fois à jour. Les cours et les réponses sont gardés. Le bouton du PC trouve seulement les versions publiées sur la page Releases, pas les brouillons.
+
 ## À savoir
 
 - L'IA travaille sur le processeur du PC : compte plusieurs minutes par partie de cours (environ trois pages). Les cours sont préparés l'un après l'autre. Tu peux fermer l'application : elle reprend au prochain démarrage.
