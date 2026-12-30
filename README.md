@@ -61,7 +61,7 @@ Le numéro de version est affiché en bas à gauche sur le PC, et en bas de l'ac
 
 ## À savoir
 
-- L'IA travaille sur le processeur du PC : compte plusieurs minutes par partie de cours (environ trois pages). Les cours sont préparés l'un après l'autre, avec l'heure de fin prévue pour chacun ; « Préparer en premier » fait passer un cours avant les autres. Tu peux fermer l'application : elle reprend au prochain démarrage.
+- L'IA travaille sur le processeur du PC : compte plusieurs minutes par partie de cours (environ trois pages). Les cours sont préparés l'un après l'autre, avec l'heure de fin prévue pour chacun ; « Préparer en premier » fait passer un cours avant les autres. Tu peux fermer l'application : elle reprend au prochain démarrage. « Tout mettre en pause », à gauche, arrête d'un coup la lecture des documents et les créations, et « Tout reprendre » les relance au même point.
 - Une IA peut se tromper. L'application retire les chiffres et les dates qui ne sont pas dans le cours, puis l'IA répond elle-même à chaque question de quiz et à chaque vrai ou faux : si elle ne trouve pas la réponse prévue, la question est écartée. Il peut donc y avoir un peu moins de questions que prévu, et une création dure environ une fois et demie plus longtemps.
 - S'il reste une question fausse, clique sur « Signaler une erreur » sous la question, sur le PC ou sur l'iPhone : elle ne revient plus et ne compte plus dans le bilan.
 - La correction est faite pour les questions de cours. Ne t'y fie pas pour les calculs : l'IA est trop petite pour les vérifier.

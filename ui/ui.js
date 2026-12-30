@@ -6,6 +6,7 @@ let folderId; // identifiant du dossier ouvert, stable quand son nom change
 let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pas les remplacer
 let news = []; // quiz et examens jamais ouverts : { id, scope, kind }
 let advance = []; // avancement et réponses de tous les cours, pour les anneaux et la série de jours
+let resting = false; // tout est en pause
 let decks = [], shown, turn = 0; // tous les documents, version affichée, numéro du dernier affichage
 
 const fail = (e) => { $("#error").textContent = e?.message ?? e ?? ""; $("#error").hidden = !$("#error").textContent; };
@@ -52,11 +53,22 @@ const hour = (d) => { // « 14 h 20 », ou « demain 9 h 05 »
   const at = new Date(Date.now() + d.minutes * 60000), days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
   return `${days > 1 ? at.toLocaleDateString("fr", { weekday: "long" }) + " " : days ? "demain " : ""}${at.getHours()} h ${String(at.getMinutes()).padStart(2, "0")}`;
 };
-const state = (d) => d.running ? `En préparation${d.minutes ? `, encore ${d.minutes} min environ` : ""}`
+const state = (d) => resting && (d.running || d.waiting) ? "En pause, comme tout le reste" : d.running ? `En préparation${d.minutes ? `, encore ${d.minutes} min environ` : ""}`
   : d.waiting ? `En attente${d.minutes ? `, prêt vers ${hour(d)}` : ""}` : d.done < d.total ? "En pause" : "Prêt";
 
+// Pause générale, visible partout tant qu'il y a du travail ou que tout est en pause.
+function showAll({ cours, creations }) {
+  $("#all").hidden = !resting && !cours && !creations;
+  $("#pauseAll").textContent = resting ? "Tout reprendre" : "Tout mettre en pause";
+  $("#pauseAll").classList.toggle("main", resting);
+  $("#all p").textContent = [cours && `${cours} cours`, creations && many(creations, "création")].filter(Boolean).join(" et ") + (resting ? (cours || creations ? " en pause." : "Tout est en pause.") : " en cours ou en attente.");
+}
+on("#pauseAll", () => potasse.pauseAll(!resting));
+
 async function refresh() {
-  const { ready, downloading, decks: found, news: fresh } = await potasse.state();
+  const { ready, downloading, decks: found, news: fresh, paused: rest, busy } = await potasse.state();
+  resting = rest;
+  showAll(busy);
   news = fresh;
   advance = await potasse.avancement();
   decks = found.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
@@ -123,13 +135,14 @@ async function read(d, at) {
   if (d.neuf) potasse.seen(d.id).catch(fail);
   $("#status progress").max = d.total;
   $("#status progress").value = d.done;
-  $("#status span").textContent = d.waiting ? `En attente${d.minutes ? `, prêt vers ${hour(d)}` : ""} : ce cours commencera après ceux qui sont avant lui.`
+  $("#status span").textContent = resting && (d.running || d.waiting) ? "Tout est en pause. Clique sur « Tout reprendre » pour continuer." : d.waiting ? `En attente${d.minutes ? `, prêt vers ${hour(d)}` : ""} : ce cours commencera après ceux qui sont avant lui.`
     : !d.running ? `En pause à ${d.done} parties sur ${d.total}.`
     : d.done === d.total ? "Écriture de la synthèse…"
     : `${d.done} parties sur ${d.total} sont prêtes${d.minutes ? `, encore ${d.minutes} min environ` : ""}. Tu peux déjà lire.`;
   $("#toggle").textContent = d.running || d.waiting ? "Mettre en pause" : "Reprendre";
   $("#toggle").onclick = run(() => potasse[d.running || d.waiting ? "stop" : "resume"](d.id));
-  $("#first").hidden = !d.waiting;
+  $("#first").hidden = !d.waiting || resting;
+  $("#toggle").hidden = resting && (d.running || d.waiting);
   $("#first").onclick = run(() => potasse.first(d.id));
   const { html, maps } = await potasse.open(d.id);
   // Ne recharge que si le contenu a changé, pour garder l'endroit où on lisait.
@@ -166,7 +179,7 @@ async function actions() {
   const [quiz, vraifaux, erreur, exercices, examen] = await Promise.all(["quiz", "vraifaux", "erreur", "exercices", "examen"].map((k) => potasse.sets(scope, k)));
   const study = await potasse.study(place().ids);
   const note = ({ list, inside, creating }, none, t, word) => {
-    if (creating.length) return "Création en cours";
+    if (creating.length) return resting ? "Création en pause" : "Création en cours";
     const last = list.find((s) => s.scores.length)?.scores.at(-1);
     const all = list.length + inside.length;
     return inStock(t ? all : 0, t ? questions(study, t).length : all, word, none) + (last ? ` · dernier résultat ${last.note.toLocaleString("fr")} sur ${last.sur}` : "");
@@ -270,7 +283,7 @@ async function library(kind) {
     play(pick(decks, t, set.quiz), openSet(set), (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail), "quiz " + set.id, decks);
   };
   const nodes = [el("button", NEW[kind], { className: "main", onclick: create(), disabled: creating.length > 0 })];
-  for (const c of creating) nodes.push(el("p", `Création en cours : ${many(c.done, "étape")} sur ${c.total}. Compte quelques minutes. Tu peux continuer à lire ton cours.`, "box"));
+  for (const c of creating) nodes.push(el("p", resting ? `Création en pause : ${many(c.done, "étape")} sur ${c.total}. Elle reprendra au même point.` : `Création en cours : ${many(c.done, "étape")} sur ${c.total}. Compte quelques minutes. Tu peux continuer à lire ton cours.`, "box"));
   if (list.length) nodes.push(el("h3", kind === "examen" ? "Examens déjà créés" : "Déjà créés"));
   for (const set of list) {
     const last = set.scores.at(-1), n = set.quiz.length + set.exercices.length;

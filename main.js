@@ -70,6 +70,7 @@ const { file, read, write, all } = store("fiches");
 // Quiz, exercices et examens créés à la demande : { id, scope, kind, name, date, quiz, exercices, scores }.
 // quiz et exercices désignent des questions rangées dans les fiches : { id: fiche, p: partie, i: numéro, w: poids }.
 const sets = store("sujets");
+const tasks = store("creations"); // créations en cours, pour les reprendre
 const annales = store("annales"); // { id, scope, name, date, text, questions }
 
 let win, ai, downloading, transfer;
@@ -80,7 +81,7 @@ const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...a
 const summary = ({ id, name, named, folder = "", folderId, date, neuf, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id), neuf: !!neuf });
 const withTimes = (decks) => {
   const queue = [job?.id, ...waiting].map((id) => decks.find((d) => d.id === id)).filter(Boolean).map((d) => ({ id: d.id, left: d.total - d.done }));
-  return decks.map((d) => ({ ...d, minutes: minutesLeft(queue, d.id, settings.pace) }));
+  return decks.map((d) => ({ ...d, minutes: settings.paused ? 0 : minutesLeft(queue, d.id, settings.pace) }));
 };
 const unfinished = ({ parts, chunks, synthesis }) => parts.length < chunks.length || (chunks.length > 1 && !synthesis);
 
@@ -114,13 +115,13 @@ function first(id) {
 }
 
 function stop(id) {
-  if (job?.id === id) return job.controller.abort();
   if (waiting.includes(id)) waiting.splice(waiting.indexOf(id), 1);
+  if (job?.id === id) return job.controller.abort();
   send("change", id);
 }
 
 async function next() {
-  if (job || !waiting.length) return;
+  if (settings.paused || job || !waiting.length) return;
   const id = waiting.shift();
   const controller = new AbortController();
   const { signal } = controller;
@@ -135,8 +136,9 @@ async function next() {
     if (rest.length < start.chunks.length - start.parts.length) write({ ...start, chunks: [...start.chunks.slice(0, start.parts.length), ...rest] });
     const { chunks } = read(id);
     for (let i = start.parts.length; i < chunks.length;) {
-      if (job.yield) { waiting.splice(1, 0, id); return; }
+      if (job.yield) { if (!waiting.includes(id)) waiting.splice(1, 0, id); return; }
       await demand.catch(() => {}); // un quiz demandé passe avant la suite du cours
+      signal.throwIfAborted();
       const ready = await engine(), begun = Date.now();
       // Une question au cours n'attend pas : la partie en cours est recommencée après la réponse.
       job.part = new AbortController();
@@ -169,7 +171,7 @@ async function next() {
 async function useModel(id) {
   const model = models().find((m) => m.id === id);
   if (!model || !installed(model)) throw new Error("Ce modèle n'est pas installé.");
-  if (creating.length) throw new Error("Attends la fin de la création en cours, puis recommence.");
+  if (creating.length && !settings.paused) throw new Error("Mets d'abord tout en pause, ou attends la fin de la création en cours, puis recommence.");
   const paused = [...(job ? [job.id] : []), ...waiting];
   waiting.length = 0;
   job?.controller.abort();
@@ -204,7 +206,20 @@ const backupFilter = [{ name: "Sauvegarde Potasse", extensions: ["potasse"] }];
 const resumeAll = () => { if (fs.existsSync(MODEL())) for (const deck of all()) if (unfinished(deck) && !deck.paused) generate(deck.id); };
 
 let demand = Promise.resolve();
-const creating = []; // créations en cours : { scope, kind, done, total }
+const creating = tasks.all(); // créations en cours : { id, scope, kind, done, total, ... }
+const resumeCreating = () => { for (const task of creating) launch(task).catch((e) => send("change", undefined, e.message)); };
+
+// Met en pause, ou reprend, toutes les fiches et toutes les créations. Gardé après une fermeture.
+// Un document mis en pause à la main n'est pas dans la file : il ne repart pas avec les autres.
+function pauseAll(paused) {
+  saveSettings({ paused });
+  if (paused) {
+    if (job && !waiting.includes(job.id)) waiting.unshift(job.id);
+    job?.controller.abort();
+    making?.abort();
+  } else { next(); if (fs.existsSync(MODEL())) resumeCreating(); }
+  send("change");
+}
 const LABELS = { quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur", exercices: "Exercices", examen: "Examen" };
 
 // Un morceau du cours pris au hasard : moins à lire pour l'IA, et des questions différentes à chaque fois.
@@ -216,42 +231,53 @@ function excerpt(text, max = 3500) {
 }
 
 // Crée un quiz, des exercices ou un examen sur un ou plusieurs cours. `annale` : sujet à imiter ; `weak` : cible les points faibles.
+// La création est notée sur le disque à chaque étape : elle reprend au même point après une pause ou une fermeture.
 function createSet({ scope, ids, kind, annale, weak: focus }) {
-  const task = { scope, kind, done: 0, total: 3 };
+  const task = { id: randomUUID(), date: new Date().toISOString(), scope, ids, kind, annale, focus, done: 0, total: 3 };
+  tasks.write(task);
   creating.push(task);
   send("change");
+  return launch(task);
+}
+let making; // de quoi interrompre l'étape de création en cours
+function launch(task) {
+  const { ids, kind, annale, focus } = task;
   const run = async () => {
+    if (settings.paused || !creating.includes(task)) return; // reprise plus tard par resumeCreating(), ou déjà finie
+    const { signal } = making = new AbortController();
     const awake = powerSaveBlocker.start("prevent-app-suspension");
     try {
-      const ai = await engine();
-      const decks = ids.map(read);
-      let slots = focus
-        ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed, taux: r.taux }))).sort((a, b) => a.taux - b.taux)
-        : decks.flatMap((d) => d.parts.map((part, p) => ({ id: d.id, p, used: part.quiz.length + part.exercices.length * 3 + Math.random() }))).sort((a, b) => a.used - b.used);
-      if (!slots.length) throw new Error(focus ? "Aucun point faible pour l'instant." : "Attends que la première partie du cours soit prête.");
-      let plan = Array(3).fill({ quiz: { n: 4 }, vraifaux: { pairs: 4 }, erreur: { mistakes: 4 }, exercices: { exercise: true }, examen: { n: 3, exercise: true } }[kind]);
-      if (annale) {
-        const source = annales.read(annale);
-        if (!source.questions) { source.questions = await ai.annale(source.text); annales.write(source); }
-        plan = source.questions.map((q) => ({ [q.type === "qcm" ? "n" : "exercise"]: 1, model: q.enonce, w: parseFloat(q.points.replace(",", ".")) || 0 }));
-        // Barème absent ou incomplet : toutes les questions comptent pareil.
-        if (plan.some((q) => !(q.w > 0))) plan.forEach((q) => { q.w = 1; });
+      if (!task.set) {
+        const decks = ids.map(read);
+        const slots = focus
+          ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed, taux: r.taux }))).sort((a, b) => a.taux - b.taux)
+          : decks.flatMap((d) => d.parts.map((part, p) => ({ id: d.id, p, used: part.quiz.length + part.exercices.length * 3 + Math.random() }))).sort((a, b) => a.used - b.used);
+        if (!slots.length) throw new Error(focus ? "Aucun point faible pour l'instant." : "Attends que la première partie du cours soit prête.");
+        let plan = Array(3).fill({ quiz: { n: 4 }, vraifaux: { pairs: 4 }, erreur: { mistakes: 4 }, exercices: { exercise: true }, examen: { n: 3, exercise: true } }[kind]);
+        if (annale) {
+          const source = annales.read(annale);
+          if (!source.questions) { source.questions = await (await engine()).annale(source.text, { signal }); annales.write(source); }
+          plan = source.questions.map((q) => ({ [q.type === "qcm" ? "n" : "exercise"]: 1, model: q.enonce, w: parseFloat(q.points.replace(",", ".")) || 0 }));
+          // Barème absent ou incomplet : toutes les questions comptent pareil.
+          if (plan.some((q) => !(q.w > 0))) plan.forEach((q) => { q.w = 1; });
+        }
+        Object.assign(task, { slots, plan, total: plan.length, set: { id: randomUUID(), kind, date: new Date().toISOString(), quiz: [], exercices: [], scores: [] } });
       }
-      task.total = plan.length;
-      const set = { id: randomUUID(), scope, kind, date: new Date().toISOString(), quiz: [], exercices: [], scores: [] };
+      const { slots, plan, set } = task;
       let failure;
-      for (const [k, { w, ...order }] of plan.entries()) {
-        const { id, p, missed } = slots[k % slots.length];
+      while (task.done < plan.length) {
+        const { w, ...order } = plan[task.done], { id, p, missed } = slots[task.done % slots.length];
         try {
-          const { chunks, parts } = read(id);
-          const make = () => ai.make(excerpt(chunks[p].text), { ...order, missed, known: parts[p].quiz.map((q) => q.question) });
+          const { chunks, parts } = read(id), ai = await engine();
+          const make = () => ai.make(excerpt(chunks[p].text), { ...order, missed, known: parts[p].quiz.map((q) => q.question) }, { signal });
           let made = await make();
           if (!made.quiz.length && !made.exercices.length) made = await make(); // tout a été écarté à la relecture : un second essai
           const deck = read(id); // relu ici : une réponse a pu être enregistrée entre-temps
           for (const list of ["quiz", "exercices"]) for (const item of made[list]) set[list].push({ id, p, i: deck.parts[p][list].push(item) - 1, ...(w && { w }) });
           write(deck);
-        } catch (e) { console.error(e); failure = e; } // une question ratée n'annule pas les autres
-        task.done = k + 1;
+        } catch (e) { if (signal.aborted) throw e; console.error(e); failure = e; } // une question ratée n'annule pas les autres
+        task.done++;
+        tasks.write(task);
         send("change");
       }
       if (!set.quiz.length && !set.exercices.length) throw failure ?? new Error("L'IA n'a trouvé aucune question. Réessaie.");
@@ -261,9 +287,11 @@ function createSet({ scope, ids, kind, annale, weak: focus }) {
       sets.write({ ...set, scope: task.scope, label, n: last + 1, name, neuf: true });
       announce({ text: `« ${name} » est prêt.`, scope: task.scope, kind });
       return set.id;
+    } catch (e) {
+      if (!signal.aborted) throw e;
     } finally {
       powerSaveBlocker.stop(awake);
-      creating.splice(creating.indexOf(task), 1);
+      if (!signal.aborted) { creating.splice(creating.indexOf(task), 1); tasks.remove(task.id); }
       send("change");
     }
   };
@@ -317,7 +345,7 @@ function renameFolder(from, name, folderDate = new Date().toISOString()) {
   // Le nom affiché des documents ne doit pas changer avec celui du dossier.
   for (const deck of all()) if (deck.folder === from) write({ ...deck, name: title(deck), named: true, folder: to, folderDate });
   for (const box of [sets, annales]) for (const item of box.all()) if (item.scope === `dossier ${from}`) box.write({ ...item, scope: `dossier ${to}` });
-  for (const task of creating) if (task.scope === `dossier ${from}`) task.scope = `dossier ${to}`;
+  for (const task of creating) if (task.scope === `dossier ${from}`) { task.scope = `dossier ${to}`; tasks.write(task); }
   send("change");
 }
 
@@ -368,6 +396,8 @@ const api = {
     ready: fs.existsSync(MODEL()),
     downloading: !!downloading,
     decks: withTimes(all().map(summary)),
+    paused: !!settings.paused,
+    busy: { cours: new Set([job?.id, ...waiting].filter(Boolean)).size, creations: creating.length },
     news: sets.all().filter((s) => s.neuf).map(({ id, scope, kind }) => ({ id, scope, kind })),
   }),
   seen: (id) => {
@@ -443,6 +473,7 @@ const api = {
   open: (id) => { const deck = read(id); return { ...summary(deck), html: deck.parts.length ? toHTML(view(deck), { only: "cours" }) : "", maps: deck.parts.length ? toHTML(view(deck), { only: "cartes" }) : "" }; },
   resume: (id) => { write({ ...read(id), paused: false }); generate(id); },
   first,
+  pauseAll,
   stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
   remove: async (id) => {
     const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${title(read(id))} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });
@@ -483,7 +514,6 @@ const api = {
   // { version, newer: numéro plus récent ou null }, `newer` absent si on n'a pas pu vérifier.
   version: async () => ({ version: app.getVersion(), ...(await newer(app.getVersion()).then((found) => ({ newer: found?.version ?? null }), () => ({}))) }),
   update: async () => {
-    if (creating.length) throw new Error("Un entraînement est en cours de création. Attends qu'il soit prêt, puis mets à jour.");
     const found = await newer(app.getVersion());
     if (!found) return;
     const target = path.join(app.getPath("temp"), `Potasse-Installation-${found.version}.exe`);
@@ -574,6 +604,7 @@ app.whenReady().then(() => {
   // Reprend seul le travail interrompu (PC éteint, mise à jour), sauf les fiches mises en pause.
   else {
     resumeAll();
+    if (fs.existsSync(MODEL())) resumeCreating();
     backupToday();
     setInterval(backupToday, 3600e3); // Potasse peut rester ouvert plusieurs jours
   }
