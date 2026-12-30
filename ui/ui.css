@@ -57,3 +57,5 @@ body.drag main{outline:3px dashed var(--mark);outline-offset:-10px}
 #phone{font-weight:600}#help{text-align:left}#help ul{margin:0 0 12px;padding-left:1.2em}
 #transfer:has(#help:not([hidden])) #qr{width:190px;height:190px}
 #help>button{width:100%;margin:4px 0 12px}
+.report{border:0;background:none;color:var(--soft);font-size:.88rem;font-weight:400;text-align:center;text-decoration:underline;min-height:0}#body .words span{padding:3px 2px}
+#guide ol{list-style:none;padding:0;margin:14px 0}#guide li{display:flex;gap:14px;align-items:flex-start;padding:8px 0}#guide li p{margin:0}#guide li svg{color:var(--mark);margin-top:2px}#guide>button{width:100%;margin-top:14px}

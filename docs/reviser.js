@@ -17,6 +17,7 @@ function questions(decks, t) {
     return parts.flatMap((part, p) => part[LISTS[t]].flatMap((item, i) => {
       if (LISTS[t] === "quiz" && typeOf(item) !== t) return [];
       const a = last.get(`${saved(t)}${p}/${i}`);
+      if (item.retire || a?.non) return []; // signalée comme fausse, ici ou sur l'autre appareil
       return { ...item, t, id, p, i, titre: decks.length > 1 ? name : part.titre, rank: !a ? 0 : a.ok ? 2 : 1, mix: decks.length > 1 ? Math.random() : 0 };
     }));
   }).sort((a, b) => a.rank - b.rank || a.mix - b.mix);
@@ -48,6 +49,17 @@ function daily(decks, now = Date.now()) {
 const today = () => new Date().toLocaleDateString("fr");
 const doneToday = (scope) => localStorage.getItem("jour " + scope) === today();
 const markToday = (scope) => localStorage.setItem("jour " + scope, today());
+
+// « Signaler » : la question disparaît des entraînements et du bilan. Toucher deux fois pour confirmer.
+// Petits mots qui ne sont jamais l'erreur. « et », « ou » et les négations changent le sens : ils restent. Même liste que lib/ai.js.
+const SMALL = /^(les?|la|une?|des?|du|aux?|à|en|ces?|cet|cette|se|son|sa|ses|leurs?|que|qui|dont)[.,;:!?]*$/i;
+function report(item, record, done) {
+  return el("button", "Signaler une erreur", { type: "button", className: "report", onclick: (e) => {
+    if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "Cette question est fausse ou mal posée : la retirer ?"; return; }
+    record(item.id, { t: saved(item.t), p: item.p, i: item.i, non: true, d: new Date().toISOString() });
+    done();
+  } });
+}
 
 const plain = (s) => s.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9α-ω]+/g, " ").trim();
 const wordsOf = (s, whole) => (plain(s).replace(/^(les?|la|une?|des|du|l|d) (?=.)/, "").match(/\S+/g) ?? []).map((w) => (w.length > 3 && !whole ? w.replace(/[sx]$/, "") : w));
@@ -91,9 +103,16 @@ function check(text, accept, others = []) {
 
 // Déroule dans `box` les questions données par questions(), pick() ou daily(). record(id, réponse) enregistre, again() recommence, end(bonnes, total) à la fin.
 function revise(box, items, record, again, end) {
-  let at = 0, good = 0;
+  let at = 0, good = 0, dropped = 0;
   const queue = [...items]; // une carte ratée revient une fois à la fin, sans changer le résultat
   const next = (ok) => { if (ok && at < items.length) good++; at++; step(); };
+  const drop = () => { // signalée : ni juste ni fausse, et elle ne revient pas
+    const item = queue[at];
+    for (let k = queue.length - 1; k > at; k--) if (queue[k] === item) queue.splice(k, 1);
+    dropped++;
+    at++;
+    step();
+  };
   const step = () => {
     box.scrollTop = 0;
     if (at < queue.length) {
@@ -102,8 +121,10 @@ function revise(box, items, record, again, end) {
       box.replaceChildren(head, el("p", (first ? "" : "À revoir · ") + queue[at].titre, "soft"));
       return ({ c: card, x: mistake }[queue[at].t] ?? question)(queue[at]);
     }
-    box.replaceChildren(items.length ? say(`Terminé : ${good} sur ${items.length}.`, good === items.length ? "Tout est juste, bravo !" : "Recommence pour revoir ce que tu as raté.") : el("p", "Rien ici pour l'instant.", "box"));
-    if (items.length) { end?.(good, items.length); box.append(el("button", "Recommencer", { className: "main", onclick: again })); }
+    const total = items.length - dropped;
+    box.replaceChildren(items.length ? say(`Terminé : ${good} sur ${total}.`, good === total ? "Tout est juste, bravo !" : "Recommence pour revoir ce que tu as raté.") : el("p", "Rien ici pour l'instant.", "box"));
+    if (total) end?.(good, total);
+    if (items.length) { box.append(el("button", "Recommencer", { className: "main", onclick: again })); }
   };
   // La chouette donne le résultat.
   const say = (title, text) => {
@@ -125,7 +146,7 @@ function revise(box, items, record, again, end) {
       field.disabled = true;
       field.className = ok ? "v" : "f";
       const go = el("button", at + 1 < queue.length ? "Suivant" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      form.replaceWith(field, say(title ?? (ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait."), text + (!ok && first ? " Cette question reviendra à la fin." : "")), go);
+      form.replaceWith(field, say(title ?? (ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait."), text + (!ok && first ? " Cette question reviendra à la fin." : "")), go, report(item, record, drop));
       go.focus();
       go.scrollIntoView({ block: "nearest" });
     };
@@ -138,7 +159,9 @@ function revise(box, items, record, again, end) {
   function mistake(item) {
     const [wrong, right] = item.choix, from = item.debut, to = from + wrong.length, sentence = el("p", "", "q words");
     let chosen;
-    const words = [...item.question.matchAll(/\S+/g)].map((m) => ({ bad: m.index < to && m.index + m[0].length > from, node: el("button", m[0], { type: "button", onclick: (e) => {
+    const tokens = [...item.question.matchAll(/\S+/g)].map((m) => ({ m, bad: m.index < to && m.index + m[0].length > from, small: SMALL.test(m[0]) }));
+    const all = tokens.every((w) => !w.bad || w.small); // « un » à la place de « deux » : tous les mots se touchent, pour ne rien montrer
+    const words = tokens.map(({ m, bad, small }) => ({ bad, node: small && !all ? el("span", m[0]) : el("button", m[0], { type: "button", onclick: (e) => {
       chosen = words.find((w) => w.node === e.target);
       for (const w of words) w.node.setAttribute("aria-pressed", w === chosen);
       form.hidden = false;
@@ -178,7 +201,7 @@ function revise(box, items, record, again, end) {
       buttons[item.bonne].classList.add("v");
       if (!ok) buttons[k].classList.add("f");
       const go = el("button", at + 1 < queue.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), go);
+      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), go, report(item, record, drop));
       go.scrollIntoView({ block: "nearest" });
     } }); b.append(...((item.t === "v") ? [] : [el("b", "ABCDEF"[k])]), el("span", c)); return b; });
     if ((item.t === "v")) { const two = el("div", "", "two"); two.append(...buttons); box.append(two); } else box.append(...buttons);

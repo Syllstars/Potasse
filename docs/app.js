@@ -90,11 +90,11 @@ function top(title, up, label) {
 }
 // Quiz et cartes d'un cours, d'après la dernière réponse à chaque question. Les exercices écrits se corrigent sur le PC.
 function score(id) {
-  const last = [...lastByKey(answers(id)).values()], known = last.filter((a) => a.t !== "e"), { parts } = load("deck-" + id);
+  const last = [...lastByKey(answers(id)).values()], { parts } = load("deck-" + id), kept = last.filter((a) => !a.non && !parts[a.p]?.[LISTS[a.t]]?.[a.i]?.retire), known = kept.filter((a) => a.t !== "e");
   return {
     good: known.filter((a) => a.ok).length, total: known.length,
     missed: known.filter((a) => !a.ok).flatMap((a) => parts[a.p]?.[LISTS[a.t]][a.i] ?? []),
-    written: last.filter((a) => a.t === "e" && a.texte.trim()).length,
+    written: kept.filter((a) => a.t === "e" && a.texte.trim()).length,
   };
 }
 const courseButton = ({ id, name }) => {
@@ -261,6 +261,7 @@ function exercises(deck) {
   main.replaceChildren(el("p", "Écris tes réponses ici. L'IA du PC les corrige quand tu lui envoies ton bilan.", { className: "soft" }));
   if (!deck.parts.some((part) => part.exercices.length)) main.append(el("p", "Aucun exercice pour l'instant. Crée-les sur le PC, puis renvoie le cours vers l'iPhone.", "box"));
   deck.parts.forEach((part, p) => part.exercices.forEach((x, i) => {
+    if (x.retire || last.get(`e${p}/${i}`)?.non) return;
     const box = el("div", "", { className: "box" });
     const area = el("textarea", "", { rows: 5, value: last.get(`e${p}/${i}`)?.texte ?? "" });
     area.setAttribute("aria-label", "Ta réponse");
@@ -270,6 +271,7 @@ function exercises(deck) {
       ul.append(...x.attendus.map((a) => el("li", a)));
       e.target.replaceWith(ul);
     } }));
+    box.append(report({ ...x, t: "e", id: deck.id, p, i }, record, () => box.remove()));
     main.append(box);
   }));
 }

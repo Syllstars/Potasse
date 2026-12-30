@@ -350,6 +350,7 @@ function exercise(id, e) {
     button.disabled = false;
     wait.textContent = "";
   };
+  node.append(report({ t: "e", id, p: e.part, i: e.index }, record, () => node.remove()));
   return node;
 }
 
@@ -523,6 +524,9 @@ async function showModels() {
     return box;
   }));
 }
+// Petit guide : tout seul au premier lancement, puis depuis les réglages.
+$("#closeGuide").onclick = () => { localStorage.setItem("guide", "vu"); $("#guide").close(); };
+$("#showGuide").onclick = () => { $("#options").close(); $("#guide").showModal(); };
 on("#settings", async () => { $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
 $("#theme").onchange = (e) => potasse.theme(e.target.value).catch(fail);
 $("#closeOptions").onclick = () => $("#options").close();
@@ -534,4 +538,4 @@ addEventListener("click", (e) => { if (!$("#menu").contains(e.target)) $("#menu"
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("drag"); });
 addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drag"); if (!$("#add").disabled && !$("dialog[open]")) run(() => addTo(potasse.paths([...e.dataTransfer.files])))(); });
-refresh().catch(fail);
+refresh().then(() => { if (!decks.length && !localStorage.getItem("guide")) $("#guide").showModal(); }).catch(fail);

@@ -12,6 +12,7 @@
   <symbol id="i-vraifaux" viewBox="0 0 24 24"><path d="M3 9l3 3 5-6M14 13l7 7M21 13l-7 7"/></symbol>
   <symbol id="i-erreur" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21M8.500 8.500l4 4M12.500 8.500l-4 4"/></symbol>
   <symbol id="i-jour" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.500" width="10" height="19" rx="2.500"/><path d="M11 18.500h2"/></symbol>
   <symbol id="i-exercices" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
   <symbol id="i-examen" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M10 11h5M10 15h5"/></symbol>
   <symbol id="i-bilan" viewBox="0 0 24 24"><path d="M5 20v-6M12 20V6M19 20v-10"/></symbol>
@@ -68,6 +69,17 @@
   <input id="text" maxlength="60">
   <div class="two"><button value="" formnovalidate>Annuler</button><button value="ok" class="main"></button></div>
 </form></dialog>
+<dialog id="guide">
+  <h2>Bienvenue dans Potasse</h2>
+  <ol>
+    <li><svg aria-hidden="true"><use href="#i-folder"/></svg><p><b>Ajoute tes cours.</b> PDF, diaporamas ou documents Word, rangés dans un dossier par matière. Potasse écrit une fiche pour chacun. C'est long sur un petit PC : laisse-le allumé et branché.</p></li>
+    <li><svg aria-hidden="true"><use href="#i-quiz"/></svg><p><b>Entraîne-toi.</b> Ouvre un dossier et choisis un quiz, un vrai ou faux ou un examen blanc. Potasse le crée en quelques minutes et te prévient.</p></li>
+    <li><svg aria-hidden="true"><use href="#i-bilan"/></svg><p><b>Regarde ton bilan.</b> Il montre ce qu'il faut revoir. La révision du jour commence par ce que tu as raté.</p></li>
+    <li><svg aria-hidden="true"><use href="#i-phone"/></svg><p><b>Emporte tout sur ton iPhone.</b> Clique sur «&nbsp;Envoyer vers l'iPhone&nbsp;» et scanne le code avec l'appareil photo.</p></li>
+  </ol>
+  <p class="soft">Une IA peut se tromper. Si une question est fausse, touche «&nbsp;Signaler une erreur&nbsp;» : elle disparaît. Tout reste sur ce PC, rien ne part sur Internet.</p>
+  <button id="closeGuide" class="main">C'est parti</button>
+</dialog>
 <dialog id="options">
   <h2>Réglages</h2>
   <h3>Apparence</h3>
@@ -81,6 +93,7 @@
   <button id="addModel">Ajouter un autre modèle (fichier .gguf)</button>
   <p class="dl" hidden><progress max="1"></progress> <span></span></p>
   <p id="optionsStatus" role="status"></p>
+  <button id="showGuide">Revoir le guide</button>
   <button id="closeOptions" class="main">Fermer</button>
 </dialog>
 <dialog id="transfer">

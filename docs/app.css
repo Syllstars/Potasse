@@ -29,3 +29,4 @@ input.v{background:var(--okbg)!important;border-color:var(--ok)!important}input.
 .words button{display:inline-block;width:auto;min-height:0;margin:3px 0;padding:3px 7px;border-radius:9px;font-weight:600;background:none;border:1px dashed var(--line)}.words [aria-pressed=true]{border:1px solid var(--mark);background:var(--card)}.words button.f{border:1px solid var(--bad);background:var(--badbg)}
 .new{display:inline-block;margin-top:4px;background:var(--accent);color:var(--onaccent);border-radius:99px;padding:1px 9px;font-size:.8rem;font-weight:700}
 #already button{text-align:center}
+.report{border:0;background:none;color:var(--soft);font-size:.88rem;font-weight:400;text-align:center;text-decoration:underline;min-height:0}.words span{padding:3px 2px;font-weight:600}

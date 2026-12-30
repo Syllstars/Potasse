@@ -264,3 +264,27 @@ test("autorise le téléphone dans le pare-feu de Windows, même après un refus
     assert.equal((await powershell(`${rules} | ForEach-Object { "$($_.DisplayName) $($_.Action) $($_.Enabled)" }`)).trim(), "Potasse essai Allow True");
   } finally { await powershell(`${rules} | Remove-NetFirewallRule`); }
 });
+
+test("l'erreur porte sur le fond, pas sur un petit mot", () => {
+  const vf = (juste, fausse) => trueOrFalse([{ juste, fausse }], "Un cours.").length;
+  assert.equal(vf("Le noyau contient de l'ADN.", "Un noyau contient l'ADN."), 0);
+  assert.equal(vf("Il faut du sel et de l'eau.", "Il faut du sel ou de l'eau."), 1);
+  assert.equal(vf("La cellule a deux noyaux.", "La cellule a un noyau."), 1);
+  const x = (phrase, mot, remplacement) => findMistake([{ phrase, mot, remplacement }], "Un cours.").length;
+  assert.deepEqual([x("Le noyau protège la cellule.", "la", "une"), x("Il faut du sel et du sucre.", "et", "ou"), x("La cellule a deux noyaux.", "deux", "un")], [0, 1, 1]);
+});
+
+test("une question signalée disparaît partout, sans décaler les autres", () => {
+  const id = "00000000-0000-4000-8000-000000000001", d = "2026-12-30T08:00:00.000Z", choix = ["a", "b", "c", "d"];
+  const deck = { id, name: "A", total: 1, parts: [{ titre: "T", resume: "", points: [], definitions: [], cartes: [], exercices: [], quiz: [{ question: "Fausse", choix, bonne: 0, explication: "" }, { question: "Bonne", choix, bonne: 0, explication: "" }] }], resultats: [{ t: "q", p: 0, i: 0, ok: false, d }] };
+  const [{ reponses }] = readResults(JSON.stringify({ type: "potasse-resultats", cours: [{ id, reponses: [{ t: "q", p: 0, i: 0, non: true, d }, { t: "q", p: 0, i: 1, ok: true, d }] }] }));
+  const { questions } = vm.runInNewContext(fs.readFileSync(at("../docs/reviser.js"), "utf8") + ";({ questions })", { document: { currentScript: { src: "http://x/" } }, URL });
+  const left = (answers) => Array.from(questions([{ ...deck, answers }], "q"), (q) => [q.question, q.i].join());
+  assert.deepEqual(left(reponses), ["Bonne,1"]); // sur le téléphone, avant l'envoi au PC
+  assert.equal(merge(deck, reponses), 2);
+  assert.equal(merge(deck, reponses), 0);
+  assert.deepEqual(left([]), ["Bonne,1"]); // sur le PC, puis dans le prochain envoi
+  const [row] = review(deck);
+  assert.deepEqual([row.total, row.taux, row.missed], [1, 1, []]);
+  assert.doesNotMatch(toHTML(deck), /Fausse/);
+});
