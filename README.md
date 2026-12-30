@@ -10,7 +10,10 @@ Elle lit les PDF, les diaporamas PowerPoint, les documents Word et LibreOffice, 
 - des quiz, des vrai ou faux, des phrases où trouver l'erreur et des exercices créés à la demande et gardés pour être refaits : tu écris ta réponse, l'application la corrige et montre où sont les erreurs ; après chaque réponse, juste ou fausse, le passage du cours s'affiche dessous ;
 - une version pour l'iPhone, qui marche sans connexion, et un PDF à imprimer ;
 - des examens blancs notés sur 20, sur un cours ou sur tout un dossier, avec la possibilité d'importer des annales comme modèle ;
-- un bilan des réponses, et de nouveaux exercices sur les points faibles.
+- un bilan des réponses, et de nouveaux exercices sur les points faibles ;
+- des réponses à tes questions sur le cours, avec les passages d'où elles viennent (sur le PC).
+
+Une série de jours et un anneau par dossier montrent l'avancement : vert pour ce qui est acquis, orange pour ce qui est à revoir, rouge pour ce qui est raté. Un entraînement interrompu reprend à la même question.
 
 Les documents se rangent dans des dossiers de travail. Dans un dossier : lire chaque document, s'entraîner ou s'évaluer sur l'ensemble. On peut aussi s'entraîner sur un seul document.
 
@@ -47,6 +50,8 @@ Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne v
 Dans « Réglages », en bas à gauche :
 
 - **Sauvegarder** met tous les cours, quiz et résultats dans un fichier. Copie-le sur une clé USB, installe Potasse sur le nouveau PC, puis choisis « Reprendre une sauvegarde ». Ce qui est déjà sur le nouveau PC n'est pas modifié.
+- **Sauvegarde automatique** : une copie par jour d'utilisation, dans le dossier `Potasse` de l'utilisateur, ou sur une clé USB si tu la choisis. Seules les trois dernières sont gardées. « Reprendre une sauvegarde » les ouvre aussi.
+- **Taille du texte** : normale, grande ou très grande. Sur l'iPhone, elle se règle en bas de l'accueil.
 - **L'IA** : un modèle plus puissant peut être téléchargé si le PC a 16 Go de mémoire. On peut aussi ajouter un autre modèle au format .gguf. Potasse l'essaie d'abord et garde l'ancien s'il ne marche pas.
 
 ## Mettre à jour
@@ -55,7 +60,7 @@ Le numéro de version est affiché en bas à gauche sur le PC, et en bas de l'ac
 
 ## À savoir
 
-- L'IA travaille sur le processeur du PC : compte plusieurs minutes par partie de cours (environ trois pages). Les cours sont préparés l'un après l'autre. Tu peux fermer l'application : elle reprend au prochain démarrage.
+- L'IA travaille sur le processeur du PC : compte plusieurs minutes par partie de cours (environ trois pages). Les cours sont préparés l'un après l'autre, avec l'heure de fin prévue pour chacun ; « Préparer en premier » fait passer un cours avant les autres. Tu peux fermer l'application : elle reprend au prochain démarrage.
 - Une IA peut se tromper. L'application retire les chiffres et les dates qui ne sont pas dans le cours, puis l'IA répond elle-même à chaque question de quiz et à chaque vrai ou faux : si elle ne trouve pas la réponse prévue, la question est écartée. Il peut donc y avoir un peu moins de questions que prévu, et une création dure environ une fois et demie plus longtemps.
 - S'il reste une question fausse, clique sur « Signaler une erreur » sous la question, sur le PC ou sur l'iPhone : elle ne revient plus et ne compte plus dans le bilan.
 - La correction est faite pour les questions de cours. Ne t'y fie pas pour les calculs : l'IA est trop petite pour les vérifier.

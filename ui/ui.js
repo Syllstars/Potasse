@@ -5,6 +5,7 @@ let folder = localStorage.getItem("dossier"), doc = null, screen = "home";
 let folderId; // identifiant du dossier ouvert, stable quand son nom change
 let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pas les remplacer
 let news = []; // quiz et examens jamais ouverts : { id, scope, kind }
+let advance = []; // avancement et réponses de tous les cours, pour les anneaux et la série de jours
 let decks = [], shown, turn = 0; // tous les documents, version affichée, numéro du dernier affichage
 
 const fail = (e) => { $("#error").textContent = e?.message ?? e ?? ""; $("#error").hidden = !$("#error").textContent; };
@@ -57,6 +58,7 @@ const state = (d) => d.running ? `En préparation${d.minutes ? `, encore ${d.min
 async function refresh() {
   const { ready, downloading, decks: found, news: fresh } = await potasse.state();
   news = fresh;
+  advance = await potasse.avancement();
   decks = found.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
   saveEmpties(empties().filter((f) => !inside(f).length)); // sinon l'ancien nom reviendrait après un changement de nom
   if (doc && !decks.some((d) => d.id === doc)) { doc = null; screen = "home"; playing = false; }
@@ -74,7 +76,9 @@ async function refresh() {
   $("#empty").hidden = !ready || here;
   $("#page").hidden = !ready || !here;
   $("#folders").replaceChildren(...[...names, ...(loose.length ? [""] : [])].map((f) => {
-    const list = inside(f), b = row("folder", f || "À ranger", list.some((d) => d.running) ? "En préparation" : many(list.length, "document"), () => go({ folder: f, doc: null, screen: "home" }));
+    const list = inside(f), sum = progress(advance.filter((d) => d.folder === f)), worked = sum.good + sum.again + sum.bad > 0;
+    const b = row("folder", f || "À ranger", (list.some((d) => d.running) ? "En préparation" : many(list.length, "document")) + (sum.again + sum.bad ? ` · ${sum.again + sum.bad} à revoir` : ""), () => go({ folder: f, doc: null, screen: "home" }));
+    if (f && worked) b.firstChild.replaceWith(ring(sum, 40));
     if (f === folder) b.setAttribute("aria-current", "true");
     const n = list.reduce((sum, d) => sum + newIn(d), news.filter((s) => f && s.scope === "dossier " + f).length);
     if (n) { mark(b, n); b.lastChild.title = b.lastChild.textContent; b.lastChild.textContent = n; } // la colonne est étroite
@@ -83,14 +87,15 @@ async function refresh() {
   if (ready && here) await show();
 }
 
-const TITLES = { jour: "Révision du jour", c: "Cartes mémoire", quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur", exercices: "Exercices", examen: "Examen blanc", bilan: "Mon bilan", train: "M'entraîner" };
+const TITLES = { jour: "Révision du jour", c: "Cartes mémoire", quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur", exercices: "Exercices", examen: "Examen blanc", bilan: "Mon bilan", question: "Poser une question", train: "M'entraîner" };
 async function show() {
   const at = ++turn, d = decks.find((d) => d.id === doc), reading = screen === "fiche" || screen === "maps";
   document.body.classList.toggle("focus", playing);
   $("#name").textContent = TITLES[screen] ?? d?.name ?? (folder || "À ranger");
   $("#back").hidden = screen === "home";
-  $("#back").textContent = "‹ " + (playing && !DIRECT[screen] ? TITLES[screen] : reading ? folder || "À ranger" : d ? (screen === "train" ? d.name : TITLES.train) : folder);
+  $("#back").textContent = "‹ " + (playing && !DIRECT[screen] ? TITLES[screen] : reading ? folder || "À ranger" : d ? (screen === "train" || screen === "question" ? d.name : TITLES.train) : folder);
   $("header div").hidden = !reading && screen !== "home";
+  $("#question").hidden = !(d ? [d] : inside(folder)).length;
   $("#train").hidden = $("#tabs").hidden = $("#move").hidden = $("#pdf").hidden = $("#web").hidden = !reading;
   $("#wifi").hidden = !d && !inside(folder).length;
   $("#renameFolder").hidden = !!d || !folder;
@@ -106,12 +111,12 @@ async function show() {
   for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-pressed", b.dataset.view === screen);
   $("#train").classList.toggle("dot", news.some((s) => s.scope === doc));
   if (reading) return read(d, at);
-  if (playing) return;
-  const nodes = screen === "home" ? await home() : screen === "train" ? [await actions()] : screen === "bilan" ? await bilan() : DIRECT[screen] ? null : await library(screen);
+  if (playing || (screen === "question" && $("#body .ask") && talkingTo?.scope === place().scope)) return; // une question en cours d'écriture ne s'efface pas
+  const nodes = screen === "home" ? await home() : screen === "train" ? [await actions()] : screen === "bilan" ? await bilan() : screen === "question" ? askCourse() : DIRECT[screen] ? null : await library(screen);
   if (at !== turn) return; // un autre écran a été ouvert entre-temps
   if (nodes) return $("#body").replaceChildren(...nodes);
-  const items = await DIRECT[screen]();
-  if (at === turn) direct(items);
+  const study = await potasse.study(place().ids);
+  if (at === turn) direct(study);
 }
 
 async function read(d, at) {
@@ -149,7 +154,7 @@ async function home() {
     return mark(b, newIn(d));
   }));
   if (!list.length) return [el("p", "Ce dossier est vide."), el("button", "Ajouter un document ici", { className: "main", onclick: run(addFiles) })];
-  if (folder) { const cols = await actions(); cols.prepend(reading); return [cols]; }
+  if (folder) { const cols = await actions(); cols.prepend(reading); return [streakBox(advance), cols]; }
   const box = el("div", "", "box");
   box.append(el("p", "Range tes documents dans un dossier pour t'entraîner sur tous à la fois."), el("button", list.length > 1 ? `Ranger ces ${list.length} documents ensemble` : "Ranger ce document", { className: "main", onclick: run(() => move(list)) }));
   return [box, reading];
@@ -168,7 +173,7 @@ async function actions() {
   };
   const open = (name, text) => mark(row(name, TITLES[name], text, () => go({ screen: name })), news.filter((s) => s.scope === scope && s.kind === name).length);
   const cols = el("div", "", "cols"), train = el("section"), test = el("section");
-  train.append(el("h3", "S'entraîner"), open("jour", doneToday(scope) ? "Faite aujourd'hui, bravo !" : "10 questions, d'abord ce que tu as raté"), open("c", "Écris le mot qui va avec la définition"), open("quiz", note(quiz, "Des questions à choix.", "q", "question")), open("vraifaux", note(vraifaux, "Repère les phrases fausses.", "v", "phrase")), open("erreur", note(erreur, "Corrige le mot faux d'une phrase.", "x", "phrase")), open("exercices", note(exercices, "Tu écris, Potasse corrige.", "e", "exercice")));
+  train.append(el("h3", "S'entraîner"), open("jour", doneToday(scope) ? "Faite aujourd'hui, bravo !" : "10 questions, d'abord ce que tu as raté" + pausedText("jour " + scope)), open("c", "Écris le mot qui va avec la définition" + pausedText("c " + scope)), open("quiz", note(quiz, "Des questions à choix.", "q", "question")), open("vraifaux", note(vraifaux, "Repère les phrases fausses.", "v", "phrase")), open("erreur", note(erreur, "Corrige le mot faux d'une phrase.", "x", "phrase")), open("exercices", note(exercices, "Tu écris, Potasse corrige.", "e", "exercice")));
   test.append(el("h3", "S'évaluer"), open("examen", note(examen, "Noté sur 20, avec ou sans annales.", "", "examen")), open("bilan", "Tes réussites et ce qu'il faut revoir"));
   cols.append(train, test);
   return cols;
@@ -178,12 +183,12 @@ const record = (id, r) => potasse.answer(id, r).catch(fail);
 const limit = () => (doc ? undefined : 20); // sur un dossier, 20 questions à la fois
 // Écrans qui commencent tout de suite, sans liste à choisir.
 const DIRECT = {
-  c: async () => questions(await potasse.study(place().ids), "c").slice(0, limit()),
-  jour: async () => daily(await potasse.study(place().ids)),
+  c: (study) => questions(study, "c").slice(0, limit()),
+  jour: (study) => daily(study),
 };
-function direct(items) {
-  const name = screen, { scope } = place();
-  play(items, async () => { const again = await DIRECT[name](); if (screen === name) direct(again); }, () => name === "jour" && markToday(scope));
+function direct(study) {
+  const name = screen, { scope, ids } = place();
+  play(DIRECT[name](study), async () => { const again = await potasse.study(ids); if (screen === name) direct(again); }, () => name === "jour" && markToday(scope), `${name} ${scope}`, study);
 }
 
 function start(nodes) {
@@ -193,9 +198,47 @@ function start(nodes) {
   if (nodes) $("#body").replaceChildren(...nodes);
   $("#body").scrollTop = 0;
 }
-function play(items, again, end) {
+function play(items, again, end, key, study) {
   start();
-  revise($("#body"), items, record, () => again().catch(fail), end);
+  revise($("#body"), items, record, () => again().catch(fail), end, key, study);
+}
+
+// Question libre sur le document ou le dossier. Les réponses restent affichées jusqu'à la fermeture de Potasse.
+const talks = {}; // { [scope]: [{ text, answer, error }] }, la plus récente d'abord
+let talkingTo; // { scope, ids } du document ou dossier interrogé
+let live; // la réponse qui s'écrit
+potasse.onAnswer((t) => { if (live) live.textContent += t; });
+function askCourse(to = place()) {
+  talkingTo = to;
+  const { scope, ids } = to, list = (talks[scope] ??= []), busy = Object.values(talks).flat().some((q) => !q.answer && !q.error);
+  const form = el("form", "", "ask"), field = el("textarea", "", { rows: 2, maxLength: 500, placeholder: "Par exemple : à quoi sert la pompe sodium-potassium ?" });
+  field.setAttribute("aria-label", "Ta question");
+  field.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } };
+  form.append(field, el("button", busy ? "Potasse répond…" : "Demander", { className: "main", disabled: busy }));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const text = field.value.trim();
+    if (!text || busy) return;
+    const talk = { text };
+    list.unshift(talk);
+    const show = () => { if ($("#body .ask")) $("#body").replaceChildren(...askCourse(talkingTo)); };
+    show();
+    try { talk.answer = await potasse.question(ids, text); } catch (x) { talk.error = x.message; }
+    live = undefined;
+    show();
+  };
+  return [el("p", `Potasse cherche la réponse dans ${!scope.startsWith("dossier ") ? "ce document" : "les documents de ce dossier"}, et seulement là.`, "soft"), form, ...list.map(({ text, answer, error }) => {
+    const node = el("article"), body = el("p", error ?? answer?.reponse ?? "", "answer");
+    node.append(el("p", text, "q"), body);
+    if (!answer && !error) { live = body; node.append(el("p", "Potasse lit les passages du cours, puis écrit. Compte une ou deux minutes sur un petit PC.", { className: "soft", role: "status" })); }
+    if (answer && !answer.sur) node.append(el("p", "Attention : un chiffre de cette réponse n'est pas dans les passages lus. Vérifie dans ton cours.", "soft"));
+    if (answer?.passages.length && !answer.absent) {
+      const more = el("details", "", "asked");
+      more.append(el("summary", "Voir les passages du cours"), ...answer.passages.flatMap((p) => why({ extrait: p.text, lieu: [p.name, p.lieu].filter(Boolean).join(", ") })));
+      node.append(more);
+    }
+    return node;
+  })];
 }
 
 const NEW = { quiz: "Créer un nouveau quiz", vraifaux: "Créer un nouveau vrai ou faux", erreur: "Créer de nouvelles phrases à corriger", exercices: "Créer de nouveaux exercices", examen: "Créer un nouvel examen" };
@@ -224,7 +267,7 @@ async function library(kind) {
     const decks = await potasse.study(ids);
     if (kind === "examen") { start(); return exam($("#body"), set, decks); }
     if (kind === "exercices") return papers(pick(decks, "e", set.exercices));
-    play(pick(decks, t, set.quiz), openSet(set), (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail));
+    play(pick(decks, t, set.quiz), openSet(set), (note, sur) => potasse.scored(set.id, { note, sur }).catch(fail), "quiz " + set.id, decks);
   };
   const nodes = [el("button", NEW[kind], { className: "main", onclick: create(), disabled: creating.length > 0 })];
   for (const c of creating) nodes.push(el("p", `Création en cours : ${many(c.done, "étape")} sur ${c.total}. Compte quelques minutes. Tu peux continuer à lire ton cours.`, "box"));
@@ -232,7 +275,7 @@ async function library(kind) {
   for (const set of list) {
     const last = set.scores.at(-1), n = set.quiz.length + set.exercices.length;
     const draft = kind === "examen" && localStorage.getItem("examen " + set.id);
-    nodes.push(line(set.name, `${new Date(set.date).toLocaleDateString("fr")} · ${many(n, "question")}${from(set)}${last ? ` · dernier résultat : ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}${draft && !JSON.parse(draft).done ? " · copie commencée" : ""}`, openSet(set), () => { localStorage.removeItem("examen " + set.id); return potasse.removeSet(set.id); }));
+    nodes.push(line(set.name, `${new Date(set.date).toLocaleDateString("fr")} · ${many(n, "question")}${from(set)}${last ? ` · dernier résultat : ${last.note.toLocaleString("fr")} sur ${last.sur}` : ""}${draft && !JSON.parse(draft).done ? " · copie commencée" : ""}${pausedText("quiz " + set.id)}`, openSet(set), () => { localStorage.removeItem("examen " + set.id); return potasse.removeSet(set.id); }));
     if (set.neuf) mark(nodes.at(-1).firstChild, true);
   }
   if (kind === "examen") {
@@ -242,10 +285,10 @@ async function library(kind) {
   }
   const every = t ? questions(all, t) : [];
   const mixed = async () => {
-    const items = questions(await potasse.study(ids), t).slice(0, limit());
-    if (t !== "e") play(items, mixed); else papers(items);
+    const study = await potasse.study(ids), items = questions(study, t).slice(0, limit());
+    if (t !== "e") play(items, mixed, undefined, `tout ${t} ${scope}`, study); else papers(items);
   };
-  if (every.length) nodes.push(line({ q: "Toutes les questions", v: "Toutes les phrases", x: "Toutes les phrases", e: "Tous les exercices" }[t], `${every.length} en tout${doc ? "" : ", 20 à la fois"}, en commençant par ce que tu n'as pas encore réussi`, mixed));
+  if (every.length) nodes.push(line({ q: "Toutes les questions", v: "Toutes les phrases", x: "Toutes les phrases", e: "Tous les exercices" }[t], `${every.length} en tout${doc ? "" : ", 20 à la fois"}, en commençant par ce que tu n'as pas encore réussi${pausedText(`tout ${t} ${scope}`)}`, mixed));
   if (!list.length && !every.length && !creating.length) nodes.push(el("p", `Aucun ${NOUN[kind]} pour l'instant.`, "soft"));
   return nodes;
 }
@@ -434,9 +477,11 @@ on("#new", async () => {
 on("#back", () => {
   if (playing && !DIRECT[screen]) return go({});
   if (screen === "fiche" || screen === "maps") return go({ doc: null, screen: "home" });
+  if (screen === "question") return go({ screen: doc ? "fiche" : "home" });
   return go({ screen: !doc ? "home" : screen === "train" ? "fiche" : "train" });
 });
 on("#train", () => go({ screen: "train" }));
+on("#question", () => go({ screen: "question" }));
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = run(() => go({ screen: b.dataset.view }));
 on("#wifi", async () => {
   // Depuis un dossier : les autres dossiers prêts peuvent partir avec lui, dans le même code. Chaque case cochée fait un nouveau code.
@@ -588,7 +633,14 @@ async function act(wait, f) {
   await showModels();
   $("#optionsStatus").textContent = message ?? "";
 }
+async function showBackup() {
+  const { dir, here, last } = await potasse.backupInfo();
+  $("#backupInfo").textContent = `Dossier : ${dir}. ${!here ? "Il est introuvable pour l'instant : branche ta clé USB, la copie se fera toute seule." : last ? `Dernière copie : ${new Date(last.day + "T12:00").toLocaleDateString("fr")}. ${many(last.count, "copie")}, ${(Math.max(last.size, 1e5) / 1e6).toFixed(1).replace(".", ",")} Mo en tout.` : "La première copie se fera quand tu auras un cours."}`;
+}
+$("#backupFolder").onclick = () => act("", potasse.backupFolder);
+$("#zoom").onchange = (e) => potasse.zoom(+e.target.value).catch(fail);
 async function showModels() {
+  await showBackup();
   const { ram, list } = await potasse.models(), busy = "Potasse essaie ce modèle, cela peut prendre quelques minutes…";
   $("#ram").textContent = `Ce PC a ${ram} Go de mémoire. Changer de modèle ne touche pas à tes cours.`;
   const use = (m) => async () => { await potasse.useModel(m.id); return `Potasse utilise maintenant le modèle « ${m.name} ».`; };
@@ -605,7 +657,7 @@ async function showModels() {
 // Petit guide : tout seul au premier lancement, puis depuis les réglages.
 $("#closeGuide").onclick = () => { localStorage.setItem("guide", "vu"); $("#guide").close(); };
 $("#showGuide").onclick = () => { $("#options").close(); $("#guide").showModal(); };
-on("#settings", async () => { $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
+on("#settings", async () => { $(`#zoom [value="${await potasse.zoom()}"]`).checked = true; $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
 $("#theme").onchange = (e) => potasse.theme(e.target.value).catch(fail);
 
 // Version affichée, et bouton seulement s'il y en a une plus récente. Sans Internet, l'application ne dit pas qu'elle est à jour.

@@ -1,8 +1,8 @@
 // Cartes mémoire et quiz, partagés par la fenêtre du PC (ui/ui.js) et le téléphone (app.js).
 const el = (tag, text = "", props = {}) => Object.assign(document.createElement(tag), { textContent: text }, typeof props === "string" ? { className: props } : props);
 // Une page de cours affichée dans un cadre : sans cette adresse de base, un clic sur une partie du sommaire charge l'application dans le cadre.
-const framed = (html) => html.replace("<meta charset", '<base href="about:srcdoc"><meta charset');
-const OWL = new URL("icon-180.png", document.currentScript.src).href;
+// `size` : taille du texte choisie sur le téléphone, 1 = normale.
+const framed = (html, size = 1) => html.replace("<meta charset", '<base href="about:srcdoc"><meta charset') + (size === 1 ? "" : `<style>html{font-size:${size * 100}%}body{font-size:1.0625rem}</style>`);
 const lastByKey = (answers) => new Map([...answers].sort((a, b) => a.d.localeCompare(b.d)).map((a) => [`${a.t}${a.p}/${a.i}`, a]));
 
 // Les vrai ou faux (v) et les phrases à corriger (x) sont rangés avec les questions de quiz, et leurs réponses enregistrées comme celles du quiz.
@@ -33,17 +33,83 @@ function pick(decks, t, refs) {
   return refs.flatMap((r) => { const q = all.get(`${r.id}/${r.p}/${r.i}`); return q ? [{ ...q, w: r.w }] : []; });
 }
 
+// Les réponses à chaque question, de la plus ancienne à la plus récente.
+function historyOf(decks) {
+  const history = new Map();
+  for (const { id, answers } of decks) for (const a of [...answers].sort((a, b) => a.d.localeCompare(b.d))) {
+    if (a.t === "e" || a.non) continue;
+    const key = `${id}${a.t}${a.p}/${a.i}`;
+    history.set(key, [...(history.get(key) ?? []), a]);
+  }
+  return history;
+}
+const keyOf = (item) => `${item.id}${saved(item.t)}${item.p}/${item.i}`;
+
+// Avancement : `good` acquis (réussi, et pas raté juste avant), `again` à revoir (réussi une fois après une erreur), `bad` raté. Le reste n'est pas travaillé.
+function progress(decks) {
+  const history = historyOf(decks), sum = { good: 0, again: 0, bad: 0, all: 0 };
+  for (const item of ["c", "q", "v", "x"].flatMap((t) => questions(decks, t))) {
+    const [last, before] = (history.get(keyOf(item)) ?? []).slice(-2).reverse();
+    sum.all++;
+    if (last) sum[!last.ok ? "bad" : before && !before.ok ? "again" : "good"]++;
+  }
+  // Un exercice écrit ne compte qu'une fois corrigé par l'IA.
+  for (const { correction: c } of questions(decks, "e")) if (c) { sum.all++; sum[c.note >= c.sur * 0.8 ? "good" : c.note >= c.sur * 0.5 ? "again" : "bad"]++; }
+  return sum;
+}
+const progressText = ({ good, again, bad, all }) => (good + again + bad ? `${Math.round((good / all) * 100)} % acquis${again + bad ? `, ${again + bad} à revoir` : ""}` : "Pas encore travaillé");
+
+// Série de jours : un jour compte dès qu'on a répondu à une question. `n` jours de suite, `done` aujourd'hui, `week` du lundi au dimanche.
+// ponytail: compte les réponses gardées sur cet appareil ; supprimer un cours enlève ses jours.
+function streak(decks, now = new Date()) {
+  const day = (d) => new Date(d).toLocaleDateString("sv"), ago = (n) => day(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12));
+  const days = new Set(decks.flatMap(({ answers, parts }) => [...answers.filter((a) => !a.non).map((a) => a.d), ...parts.flatMap((p) => p.exercices.map((x) => x.date).filter(Boolean))]).map(day));
+  const done = days.has(ago(0)), monday = (now.getDay() + 6) % 7;
+  let n = done ? 1 : 0;
+  while (days.has(ago(done ? n : n + 1))) n++;
+  return { n, done, week: Array.from({ length: 7 }, (_, i) => days.has(ago(monday - i))) };
+}
+
+// Dessins. Les couleurs et tailles sont dans le dessin : la feuille de style du PC change tous les <svg>.
+const svg = (box, size, inside, label = "") => { const node = el("span", "", "pic"); node.innerHTML = `<svg viewBox="0 0 ${box} ${box}" style="display:block;width:${size}px;height:${size}px;stroke:none;stroke-linecap:butt" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${inside}</svg>`; return node; };
+const flame = (on, size) => svg(24, size, `<path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-2 2-5 1-9Z" fill="${on ? "#ff7a1a" : "var(--line)"}"/>${on ? '<path d="M12 12c1 2 3 3 3 5a3 3 0 0 1-6 0c0-2 2-3 3-5Z" fill="#ffd23f"/>' : ""}`);
+function ring(sum, size) {
+  const around = 2 * Math.PI * 15, circle = (color, dash = "", at = 0) => `<circle cx="20" cy="20" r="15" transform="rotate(-90 20 20)" fill="none" stroke="${color}" stroke-width="6" ${dash && `stroke-dasharray="${dash} ${around}" stroke-dashoffset="${-at}"`}/>`;
+  let at = 0;
+  const arcs = [["good", "#2f8f55"], ["again", "#e39b1c"], ["bad", "#c4483f"]].map(([k, color]) => { const long = sum.all ? (sum[k] / sum.all) * around : 0, arc = long ? circle(color, long, at) : ""; at += long; return arc; });
+  return svg(40, size, circle("var(--line)") + arcs.join("") + `<text x="20" y="23.500" text-anchor="middle" font-size="9.500" font-weight="700" fill="var(--ink)">${sum.all ? Math.round((sum.good / sum.all) * 100) : 0}%</text>`);
+}
+// La chouette : « bravo », « normal » ou « courage ».
+function owl(mood, size = 72) {
+  const eye = (x) => mood === "bravo" ? `<path d="M${x - 9} 82q9-13 18 0" fill="none" stroke="#1a1d26" stroke-width="5" stroke-linecap="round"/>`
+    : mood === "courage" ? `<circle cx="${x + (x < 90 ? 2 : -2)}" cy="83" r="8" fill="#1a1d26"/><circle cx="${x + (x < 90 ? 5 : 1)}" cy="80" r="2.600" fill="#fff"/><path d="M${x - 18} ${x < 90 ? 74 : 66}Q${x} 58 ${x + 18} ${x < 90 ? 66 : 74}A18 18 0 0 0 ${x - 18} ${x < 90 ? 74 : 66}Z" fill="#6d3f2a"/>`
+    : `<circle cx="${x + (x < 90 ? 3 : -3)}" cy="80" r="8" fill="#1a1d26"/><circle cx="${x + (x < 90 ? 6 : 0)}" cy="77" r="2.600" fill="#fff"/>`;
+  const wings = { bravo: '<path d="M44 96Q14 84 18 48Q38 62 48 80ZM136 96Q166 84 162 48Q142 62 132 80Z" fill="#5a3222"/>', courage: '<path d="M134 104Q158 96 160 70Q142 76 130 92Z" fill="#5a3222"/>' }[mood] ?? "";
+  const stars = mood === "bravo" ? [[26, 28, 7], [152, 30, 8], [90, 18, 6]].map(([x, y, r]) => `<path fill="#fff" d="M${x} ${y - r}l${r * 0.3} ${r * 0.7} ${r * 0.7} ${r * 0.3}-${r * 0.7} ${r * 0.3}-${r * 0.3} ${r * 0.7}-${r * 0.3}-${r * 0.7}-${r * 0.7}-${r * 0.3} ${r * 0.7}-${r * 0.3}Z"/>`).join("") : "";
+  const rims = (fill) => `<g fill="${fill}" stroke="#1a1d26" stroke-width="7"><circle cx="69" cy="80" r="22"/><circle cx="111" cy="80" r="22"/></g>`;
+  return svg(180, size, `<rect width="180" height="180" rx="42" fill="#ffd23f"/>${stars}${wings}<path d="M41 34L66 48H114L139 34V104Q139 150 90 150Q41 150 41 104Z" fill="#6d3f2a"/><ellipse cx="90" cy="122" rx="28" ry="19" fill="#d79f66"/>${rims("#fff")}${eye(69)}${eye(111)}${mood === "courage" ? rims("none") : ""}<path d="M82 96H98L90 109Z" fill="#ff8a1f"/>${mood === "courage" ? '<path d="M80 126q10 7 20 0" fill="none" stroke="#6d3f2a" stroke-width="4" stroke-linecap="round"/>' : ""}`);
+}
+// La série de jours, en haut de l'accueil.
+function streakBox(decks) {
+  const { n, done, week } = streak(decks), box = el("div", "", "streak box"), words = el("div"), days = el("div", "", "days");
+  days.setAttribute("aria-hidden", "true");
+  days.append(...week.map((on, i) => { const d = el("span"); d.append(flame(on, 22), "LMMJVSD"[i]); return d; }));
+  words.append(el("b", n ? (n > 1 ? `${n} jours d'affilée` : "1 jour de révision") : "Commence ta série"), el("small", done ? "C'est fait pour aujourd'hui, bravo\u00a0!" : n ? `Réponds à une question aujourd'hui pour passer à ${n + 1}.` : "Réponds à une question aujourd'hui pour allumer la flamme."), days);
+  box.append(flame(n > 0, 50), words);
+  return box;
+}
+
+// Entraînement interrompu : ses questions et l'endroit où on en était, gardés sur cet appareil.
+const paused = (key) => { try { const s = JSON.parse(localStorage.getItem("suite " + key)); return s && (!key.startsWith("jour ") || s.day === today()) ? s : null; } catch { return null; } };
+const pausedText = (key) => { const s = paused(key); return s ? ` · commencé, question ${Math.min(s.at + 1, s.items.length)} sur ${s.items.length}` : ""; };
+
 // Révision du jour : dix questions de tous les genres. D'abord les ratées, puis celles à revoir (1, 3, 7, 14 puis 30 jours
 // après les bonnes réponses de suite), puis les nouvelles, et enfin les plus anciennes.
 function daily(decks, now = Date.now()) {
-  const history = new Map();
-  for (const { id, answers } of decks) for (const a of [...answers].sort((a, b) => a.d.localeCompare(b.d))) {
-    const key = `${id}${a.t}${a.p}/${a.i}`, before = history.get(key);
-    history.set(key, { row: a.ok ? (before?.row ?? 0) + 1 : 0, at: Date.parse(a.d) });
-  }
+  const history = historyOf(decks);
   const mix = (list) => list.map((item) => ({ item, r: Math.random() })).sort((a, b) => a.r - b.r).map(({ item }) => item);
   const all = mix(["c", "q", "v", "x"].flatMap((t) => questions(decks, t))).map((item) => {
-    const h = history.get(`${item.id}${saved(item.t)}${item.p}/${item.i}`);
+    const past = history.get(keyOf(item)), h = past && { row: past.length - 1 - past.findLastIndex((a) => !a.ok), at: Date.parse(past.at(-1).d) };
     const due = h && now - h.at >= [1, 3, 7, 14, 30][Math.min(h.row, 5) - 1] * 864e5;
     return { item, order: !h ? 2 : !h.row ? 0 : due ? 1 : 3, at: h?.at ?? 0 };
   });
@@ -132,35 +198,50 @@ function check(text, accept, others = []) {
 }
 
 // Déroule dans `box` les questions données par questions(), pick() ou daily(). record(id, réponse) enregistre, again() recommence, end(bonnes, total) à la fin.
-function revise(box, items, record, again, end) {
-  let at = 0, good = 0, dropped = 0;
-  const queue = [...items]; // une carte ratée revient une fois à la fin, sans changer le résultat
+// `key` : nom sous lequel garder l'avancement ; `decks` : les cours où retrouver les questions d'un entraînement interrompu.
+function revise(box, items, record, again, end, key, decks) {
+  let at = 0, good = 0, resumed = false;
+  items = [...items];
+  let queue = [...items]; // une carte ratée revient une fois à la fin, sans changer le résultat
+  const before = key && paused(key);
+  if (before) {
+    const all = new Map(["c", "q", "v", "x", "e"].flatMap((t) => questions(decks, t)).map((x) => [keyOf(x), x])), list = before.items.map((k) => all.get(k));
+    // Une question disparue entre-temps : l'entraînement recommence, plutôt que de se décaler.
+    if (list.every(Boolean)) { items = list; queue = before.queue.map((n) => items[n]); ({ at, good } = before); resumed = true; }
+  }
+  const forget = () => key && localStorage.removeItem("suite " + key);
+  const keep = () => key && localStorage.setItem("suite " + key, JSON.stringify({ items: items.map(keyOf), queue: queue.map((x) => items.indexOf(x)), at, good, day: today() }));
   const next = (ok) => { if (ok && at < items.length) good++; at++; step(); };
   const drop = () => { // signalée : ni juste ni fausse, et elle ne revient pas
     const item = queue[at];
-    for (let k = queue.length - 1; k > at; k--) if (queue[k] === item) queue.splice(k, 1);
-    dropped++;
-    at++;
+    at -= queue.slice(0, at).filter((x) => x === item).length;
+    items = items.filter((x) => x !== item);
+    queue = queue.filter((x) => x !== item);
     step();
   };
   const step = () => {
     box.scrollTop = 0;
     if (at < queue.length) {
+      if (at) keep(); else forget();
       const head = el("div", "", "at"), first = at < items.length;
       head.append(el("progress", "", { max: queue.length, value: at + 1 }), first ? `${at + 1} sur ${items.length}` : `Encore ${queue.length - at}`);
       box.replaceChildren(head, el("p", (first ? "" : "À revoir · ") + queue[at].titre, "soft"));
-      return ({ c: card, x: mistake }[queue[at].t] ?? question)(queue[at]);
+      ({ c: card, x: mistake }[queue[at].t] ?? question)(queue[at]);
+      if (resumed) box.append(el("button", "Tu reprends où tu t'étais arrêté. Recommencer depuis le début ?", { className: "report", onclick: () => { forget(); again(); } }));
+      resumed = false;
+      return;
     }
-    const total = items.length - dropped;
-    box.replaceChildren(items.length ? say(`Terminé : ${good} sur ${total}.`, good === total ? "Tout est juste, bravo !" : "Recommence pour revoir ce que tu as raté.") : el("p", "Rien ici pour l'instant.", "box"));
+    forget();
+    const total = items.length, part = good / total, left = total - good;
+    box.replaceChildren(total ? say(`Terminé : ${good} sur ${total}.`, !left ? "Tout est juste, bravo !" : part >= 0.8 ? "Super travail, presque tout est acquis !" : part >= 0.5 ? `Tu tiens le bon bout. Revois ${left > 1 ? `les ${left} questions ratées` : "la question ratée"}.` : "Ça va venir ! Relis les passages du cours, puis recommence.", part >= 0.8 ? "bravo" : part >= 0.5 ? "normal" : "courage") : el("p", "Rien ici pour l'instant.", "box"));
     if (total) end?.(good, total);
-    if (items.length) { box.append(el("button", "Recommencer", { className: "main", onclick: again })); }
+    if (total) box.append(el("button", "Recommencer", { className: "main", onclick: again }));
   };
-  // La chouette donne le résultat.
-  const say = (title, text) => {
+  // La chouette donne le résultat, et réagit.
+  const say = (title, text, mood) => {
     const node = el("div", "", { className: "say box", role: "status" }), words = el("div");
     words.append(el("b", title), el("span", text));
-    node.append(el("img", "", { src: OWL, alt: "" }), words);
+    node.append(owl(mood), words);
     return node;
   };
   const save = (item, ok) => record(item.id, { t: saved(item.t), p: item.p, i: item.i, ok, d: new Date().toISOString() });
@@ -176,7 +257,7 @@ function revise(box, items, record, again, end) {
       field.disabled = true;
       field.className = ok ? "v" : "f";
       const go = el("button", at + 1 < queue.length ? "Suivant" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      form.replaceWith(field, say(title ?? (ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait."), text + (!ok && first ? " Cette question reviendra à la fin." : "")), ...why(item), go, report(item, record, drop));
+      form.replaceWith(field, say(title ?? (ok === "faute" ? "Bien vu, à une lettre près." : ok ? "Bien vu !" : "Pas tout à fait."), text + (!ok && first ? " Cette question reviendra à la fin." : ""), ok ? "bravo" : "courage"), ...why(item), go, report(item, record, drop));
       go.focus();
       go.scrollIntoView({ block: "nearest" });
     };
@@ -231,7 +312,7 @@ function revise(box, items, record, again, end) {
       buttons[item.bonne].classList.add("v");
       if (!ok) buttons[k].classList.add("f");
       const go = el("button", at + 1 < queue.length ? "Question suivante" : "Voir mon résultat", { className: "main", onclick: () => next(ok) });
-      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie."), ...why(item), go, report(item, record, drop));
+      box.append(say(ok ? "Bien vu !" : "Pas tout à fait.", !(item.t === "v") ? item.explication : item.bonne ? `C'est faux. La phrase juste : ${item.explication}` : "Cette phrase est vraie.", ok ? "bravo" : "courage"), ...why(item), go, report(item, record, drop));
       go.scrollIntoView({ block: "nearest" });
     } }); b.append(...((item.t === "v") ? [] : [el("b", "ABCDEF"[k])]), el("span", c)); return b; });
     if ((item.t === "v")) { const two = el("div", "", "two"); two.append(...buttons); box.append(two); } else box.append(...buttons);

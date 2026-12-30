@@ -1,5 +1,5 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
-const VERSION = "0.11.0"; // la même que dans sw.js
+const VERSION = "0.12.0"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -167,9 +167,11 @@ function home() {
   top("Potasse");
   const list = courses().sort((a, b) => byName(a.name, b.name));
   const folders = [...new Set(list.map((c) => c.folder).filter(Boolean))].sort(byName);
-  main.replaceChildren(update, ...folders.map((folder) => {
-    const n = list.filter((c) => c.folder === folder).length, b = el("button", folder, { onclick: () => openFolder(folder) });
-    b.append(el("small", `${n} document${n > 1 ? "s" : ""}`));
+  main.replaceChildren(update, ...(list.length ? [streakBox(list.map((c) => load1(c.id)))] : []), ...folders.map((folder) => {
+    const inside = list.filter((c) => c.folder === folder), sum = progress(inside.map((c) => load1(c.id)));
+    const b = el("button", "", { className: "folder", onclick: () => openFolder(folder) }), words = el("div", folder);
+    words.append(el("small", `${plural(inside.length, "document")} · ${progressText(sum)}`));
+    b.append(ring(sum, 52), words);
     const scopes = ["dossier " + folder, ...list.filter((c) => c.folder === folder).map((c) => c.id)];
     return mark(b, fresh((s) => scopes.includes(s.scope)) + scopes.filter(isNew).length);
   }), ...list.filter((c) => !c.folder).map(courseButton));
@@ -179,7 +181,24 @@ function home() {
   if (list.length) main.append(el("button", "Mon bilan", { className: "button", onclick: () => bilan() }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
   if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { await addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
-  main.append(about);
+  main.append(el("h2", "Taille du texte"), sizes(), about);
+}
+
+// Taille du texte, retenue sur le téléphone.
+const textSize = () => load("taille", 1);
+const applySize = () => { document.documentElement.style.fontSize = `${textSize() * 100}%`; };
+applySize();
+function sizes() {
+  const box = el("div", "", "sizes");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Taille du texte");
+  box.append(...[["Normal", 1], ["Grand", 1.15], ["Très grand", 1.3]].map(([label, size]) => {
+    const b = el("button", label, { onclick: () => { save("taille", size); applySize(); box.replaceWith(sizes()); } });
+    b.setAttribute("aria-pressed", size === textSize());
+    b.style.fontSize = `${16 * size}px`;
+    return b;
+  }));
+  return box;
 }
 
 // Le bilan de tous les cours, ou d'un seul dossier.
@@ -266,10 +285,10 @@ function training(scope, ids, up, name) {
   const decks = () => ids.map(load1);
   const get = { c: () => questions(decks(), "c").slice(0, ids.length > 1 ? 20 : undefined), jour: () => daily(decks()) };
   const now = decks(), stock = (key, hint, word) => inStock(setsOf(scope, now, key).length, questions(now, key).length, word, hint);
-  return Object.entries(PRACTICE).map(([key, [title, note, word]]) => mark(row(title, key === "jour" && doneToday(scope) ? "Faite aujourd'hui, bravo !" : word ? stock(key, note, word) : note, () => {
+  return Object.entries(PRACTICE).map(([key, [title, note, word]]) => mark(row(title, key === "jour" && doneToday(scope) ? "Faite aujourd'hui, bravo !" : word ? stock(key, note, word) : note + pausedText(`${key} ${scope}`), () => {
     top(title, up, name);
     if (!get[key]) return quizzes(scope, decks(), key);
-    const start = () => revise(main, get[key](), record, start, () => key === "jour" && markToday(scope));
+    const start = () => revise(main, get[key](), record, start, () => key === "jour" && markToday(scope), `${key} ${scope}`, decks());
     start();
   }), fresh((s) => inScope(s, scope, ids) && setType(s) === key))).concat(
     row("Exercices", inStock(0, questions(now, "e").length, "exercice", "Crée-les sur le PC."), () => { top("Exercices", up, name); exercises(decks()); }));
@@ -280,21 +299,21 @@ const setsOf = (scope, decks, t) => load("sujets", []).filter((s) => inScope(s, 
 const setType = (s) => ({ vraifaux: "v", erreur: "x" }[s.kind] ?? "q");
 
 function page(html, title) {
-  const frame = el("iframe", "", { title, srcdoc: framed(html) });
+  const frame = el("iframe", "", { title, srcdoc: framed(html, textSize()) });
   frame.setAttribute("sandbox", "");
   main.replaceChildren(frame);
 }
 
 // Les quiz créés sur le PC pour ce cours ou ce dossier, puis toutes les questions.
 function quizzes(scope, decks, t) {
-  const start = (get) => () => { const items = get(); revise(main, items, record, start(get)); };
+  const start = (get, key) => () => revise(main, get(), record, start(get, key), undefined, key, fresh());
   const fresh = () => decks.map(({ id }) => load1(id));
   const every = questions(decks, t);
-  const rows = setsOf(scope, decks, t).map((s) => ({ id: s.id, name: s.name, from: s.scope === scope ? "" : ` · ${decks.find((d) => d.id === s.scope).name}`, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) }));
-  if (every.length) rows.push({ name: t === "q" ? "Toutes les questions" : "Toutes les phrases", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
-  main.replaceChildren(...rows.map(({ id, name, n, get, from = "" }) => {
-    const b = el("button", name, { onclick: () => { opened(id); start(get)(); } });
-    b.append(el("small", plural(n, t === "q" ? "question" : "phrase") + from));
+  const rows = setsOf(scope, decks, t).map((s) => ({ id: s.id, key: "quiz " + s.id, name: s.name, from: s.scope === scope ? "" : ` · ${decks.find((d) => d.id === s.scope).name}`, n: pick(decks, t, s.quiz).length, get: () => pick(fresh(), t, s.quiz) }));
+  if (every.length) rows.push({ key: `tout ${t} ${scope}`, name: t === "q" ? "Toutes les questions" : "Toutes les phrases", n: every.length, get: () => questions(fresh(), t).slice(0, decks.length > 1 ? 20 : undefined) });
+  main.replaceChildren(...rows.map(({ id, key, name, n, get, from = "" }) => {
+    const b = el("button", name, { onclick: () => { opened(id); start(get, key)(); } });
+    b.append(el("small", plural(n, t === "q" ? "question" : "phrase") + from + pausedText(key)));
     return mark(b, isNew(id));
   }));
   if (!rows.length) main.append(el("p", `Rien ici pour l'instant. Crée-le sur le PC, puis renvoie le cours vers l'iPhone.`, "box"));

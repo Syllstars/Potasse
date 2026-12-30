@@ -12,8 +12,9 @@ import { openTransfer, allowPhone, firewallStatus } from "./lib/transfer.js";
 import { linked, toHTML, toPhone, toStudy } from "./lib/export.js";
 import { download, MODELS } from "./lib/model.js";
 import { newer } from "./lib/update.js";
-import { pack, unpack, restore } from "./lib/backup.js";
+import { autoBackup, lastBackup, pack, unpack, restore } from "./lib/backup.js";
 import { title } from "./lib/title.js";
+import { search } from "./lib/question.js";
 import { minutesLeft, newPace } from "./lib/pace.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -133,15 +134,19 @@ async function next() {
     const rest = chunk(start.chunks.slice(start.parts.length));
     if (rest.length < start.chunks.length - start.parts.length) write({ ...start, chunks: [...start.chunks.slice(0, start.parts.length), ...rest] });
     const { chunks } = read(id);
-    for (let i = start.parts.length; i < chunks.length; i++) {
+    for (let i = start.parts.length; i < chunks.length;) {
       if (job.yield) { waiting.splice(1, 0, id); return; }
       await demand.catch(() => {}); // un quiz demandé passe avant la suite du cours
       const ready = await engine(), begun = Date.now();
-      const part = await ready.part(chunks[i].text, { signal, tree: chunks[i].tree });
+      // Une question au cours n'attend pas : la partie en cours est recommencée après la réponse.
+      job.part = new AbortController();
+      let part;
+      try { part = await ready.part(chunks[i].text, { signal: AbortSignal.any([signal, job.part.signal]), tree: chunks[i].tree }); } catch (e) { if (job.part.signal.aborted && !signal.aborted) continue; throw e; }
       const deck = read(id); // relu ici : une réponse d'exercice a pu être enregistrée entre-temps
       saveSettings({ pace: newPace(settings.pace, Date.now() - begun) });
       deck.parts.push({ from: chunks[i].from, to: chunks[i].to, ...part });
       write(deck);
+      i++;
       send("change", id);
     }
     if (unfinished(read(id))) {
@@ -181,6 +186,17 @@ async function useModel(id) {
   } finally {
     paused.forEach(generate);
   }
+}
+
+// Une copie de tout, chaque jour où Potasse s'ouvre, dans le dossier de l'utilisateur ou sur une clé USB. Les plus anciennes s'effacent.
+// Pas dans Documents : Windows l'envoie souvent sur OneDrive, et rien ne doit partir en ligne.
+const everything = () => ({ fiches: all(), sujets: sets.all(), annales: annales.all() });
+const backupDir = () => settings.backupDir ?? path.join(app.getPath("home"), "Potasse");
+function backupToday() {
+  try {
+    if (!settings.backupDir) fs.mkdirSync(backupDir(), { recursive: true }); // une clé USB absente, elle, n'est pas recréée
+    autoBackup(backupDir(), everything);
+  } catch (e) { console.warn("Sauvegarde automatique impossible :", e.message); }
 }
 
 const backupName = () => `Potasse ${new Date().toLocaleDateString("fr").replaceAll("/", "-")}.potasse`;
@@ -357,6 +373,29 @@ const api = {
   seen: (id) => {
     for (const box of [{ file, read, write }, sets]) if (fs.existsSync(box.file(id))) { const { neuf, ...item } = box.read(id); if (neuf) { box.write(item); send("change"); } }
   },
+  // Avancement et jours travaillés de tous les cours, sans rien de lourd.
+  avancement: () => all().map(({ id, folder = "", parts, resultats = [] }) => ({ id, folder, parts: parts.map(({ titre, cartes, quiz, exercices }) => ({ titre, cartes, quiz, exercices })), answers: resultats })),
+  question: (ids, text) => {
+    text = String(text).trim().slice(0, 500);
+    const decks = ids.map(read).map((d) => ({ name: title(d), unit: d.unit, chunks: d.chunks })), passages = search(decks, text);
+    // « De quoi parle ce cours ? » n'a aucun mot du cours : l'IA répond alors d'après les résumés.
+    const about = passages.length ? passages : [{ text: ids.flatMap((id) => read(id).parts.map((p) => `${p.titre} : ${p.resume}`)).join("\n\n").slice(0, 3500) }];
+    if (!about[0].text) return { reponse: "Je n'ai trouvé aucun passage du cours sur cette question. Essaie avec les mots du cours.", passages, sur: true };
+    const run = async () => ({ ...(await (await engine()).answer(text, about, { onText: (t) => send("answer", t) })), passages });
+    const answer = demand.catch(() => {}).then(run);
+    demand = answer;
+    job?.part?.abort();
+    return answer;
+  },
+  zoom: (zoom) => { if ([1, 1.15, 1.3].includes(zoom)) { win.webContents.setZoomFactor(zoom); saveSettings({ zoom }); } return settings.zoom ?? 1; },
+  backupInfo: () => ({ dir: backupDir(), here: fs.existsSync(backupDir()), last: lastBackup(backupDir()) }),
+  backupFolder: async () => {
+    const { filePaths: [dir] } = await dialog.showOpenDialog(win, { defaultPath: backupDir(), properties: ["openDirectory", "createDirectory"] });
+    if (!dir) return "";
+    autoBackup(dir, everything); // essaie tout de suite : un dossier protégé se voit maintenant, pas dans un mois
+    saveSettings({ backupDir: dir });
+    return "Les prochaines copies iront dans ce dossier.";
+  },
   theme: (theme) => { if (theme) { nativeTheme.themeSource = theme; saveSettings({ theme }); } return nativeTheme.themeSource; },
   download: (id = "standard") => {
     const model = MODELS.find((m) => m.id === id);
@@ -383,9 +422,9 @@ const api = {
     if (id === "perso") saveSettings({ own: undefined });
   },
   backup: async () => {
-    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath("documents"), backupName()), filters: backupFilter });
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath("home"), backupName()), filters: backupFilter });
     if (!filePath) return "";
-    const saved = { fiches: all(), sujets: sets.all(), annales: annales.all() };
+    const saved = everything();
     await fs.promises.writeFile(filePath, pack(saved));
     return `Sauvegarde faite : ${count(saved.fiches.length)}. Copie le fichier « ${path.basename(filePath)} » sur une clé USB, puis ouvre-le depuis Potasse sur l'autre PC.`;
   },
@@ -510,6 +549,8 @@ async function check() {
       const part = await (await engine()).part(extract);
       const made = await (await engine()).make(extract, { n: 2, exercise: true });
       const correction = await (await engine()).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "La mitose donne quatre cellules différentes.");
+      const asked = await (await engine()).answer("Combien de cellules produit la mitose ?", search([{ name: "Essai", chunks: [{ text: extract }] }], "Combien de cellules produit la mitose ?"));
+      if (!/deux|2/i.test(asked.reponse)) throw new Error(`Réponse à une question inattendue : ${asked.reponse}`);
       console.log(JSON.stringify({ secondes: (Date.now() - start) / 1000, titre: part.titre, quiz: made.quiz.length, exercices: made.exercices.length, correction }, null, 1));
       if (!part.points.length || !made.quiz.length || correction.note !== 0) throw new Error("Réponse de l'IA inattendue.");
       for (let i = 0; i < 3; i++) await useModel("standard"); // libère l'IA, la recharge et l'essaie, comme un changement de modèle
@@ -527,9 +568,14 @@ app.whenReady().then(() => {
   win = new BrowserWindow({ width: 1200, height: 780, minWidth: 720, minHeight: 500, autoHideMenuBar: true, title: "Potasse", webPreferences: { spellcheck: false, preload: path.join(import.meta.dirname, "preload.cjs") } });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("did-finish-load", () => win.webContents.setZoomFactor(settings.zoom ?? 1));
   win.loadFile(path.join(import.meta.dirname, "ui/index.html"));
   if (process.argv.includes("--verifier")) win.webContents.once("did-finish-load", check);
   // Reprend seul le travail interrompu (PC éteint, mise à jour), sauf les fiches mises en pause.
-  else resumeAll();
+  else {
+    resumeAll();
+    backupToday();
+    setInterval(backupToday, 3600e3); // Potasse peut rester ouvert plusieurs jours
+  }
 });
 app.on("window-all-closed", () => quit());

@@ -1,4 +1,4 @@
-import { pack, unpack, restore } from "../lib/backup.js";
+import { pack, unpack, restore, autoBackup, lastBackup } from "../lib/backup.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
@@ -24,6 +24,7 @@ import { withOCR, readImage } from "../lib/ocr.js";
 import { linked, toHTML, toPhone } from "../lib/export.js";
 import { title } from "../lib/title.js";
 import { minutesLeft, newPace } from "../lib/pace.js";
+import { search } from "../lib/question.js";
 
 const at = (f) => new URL(f, import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
 const all = ({ pages }) => pages.map((p) => p.text).join("\n");
@@ -388,4 +389,44 @@ test("le temps restant compte les documents qui passent avant", () => {
   assert.equal(minutesLeft(queue, "absent", 120000), 0);
   assert.equal(newPace(undefined, 100), 100);
   assert.ok(newPace(100, 200) > 100 && newPace(100, 200) < 200);
+});
+
+const shared = (names, extra = {}) => vm.runInNewContext(fs.readFileSync(at("../docs/reviser.js"), "utf8") + `;({ ${names} })`, { document: { currentScript: { src: "http://x/" } }, URL, ...extra });
+
+test("compte l'avancement et la série de jours", () => {
+  const { progress, streak } = shared("progress, streak");
+  const quiz = Array.from({ length: 5 }, (_, i) => ({ question: `Q${i}`, choix: ["a", "b", "c", "d"], bonne: 0 }));
+  const now = new Date(2026, 11, 30, 9), say = (i, ok, ago, h = 12) => ({ t: "q", p: 0, i, ok, d: new Date(2026, 11, 30 - ago, h).toISOString() });
+  const deck = (answers, exercices = []) => [{ id: "x", name: "X", answers, parts: [{ titre: "A", cartes: [], quiz, exercices }] }];
+  // Q0 acquise, Q1 réussie après une erreur, Q2 ratée après une réussite ; Q3 et Q4 pas travaillées ; un exercice corrigé à 3 sur 4.
+  const sum = progress(deck([say(0, true, 1), say(1, false, 2), say(1, true, 1), say(2, true, 2), say(2, false, 1)], [{ enonce: "E", correction: { note: 3, sur: 4 } }, { enonce: "F" }]));
+  assert.deepEqual({ ...sum }, { good: 1, again: 2, bad: 1, all: 6 });
+  const run = (...days) => { const { n, done } = streak(deck(days.map((ago) => say(0, true, ago, ago ? 23 : 8))), now); return [n, done]; };
+  assert.deepEqual(run(), [0, false]);
+  assert.deepEqual(run(0), [1, true]);
+  assert.deepEqual(run(1, 2, 3), [3, false]); // pas encore révisé aujourd'hui : la série tient toujours
+  assert.deepEqual(run(0, 1, 2, 4), [3, true]);
+  assert.deepEqual(run(2, 3), [0, false]);
+  assert.deepEqual(Array.from(streak(deck([say(0, true, 0, 8), say(0, true, 2)]), now).week), [true, false, true, false, false, false, false]); // mercredi 30
+});
+
+test("garde trois sauvegardes automatiques, sans copie inutile", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "potasse-")), data = (n) => () => ({ fiches: Array(n).fill({ id: "a" }), sujets: [], annales: [] });
+  fs.writeFileSync(path.join(dir, "vacances.jpg"), "x");
+  assert.equal(autoBackup(dir, data(0), "2026-01-01"), false); // vide
+  assert.equal(autoBackup(dir, data(1), "2026-01-01"), true);
+  assert.equal(autoBackup(dir, data(1), "2026-01-02"), false); // rien n'a changé
+  for (let n = 2; n < 6; n++) assert.equal(autoBackup(dir, data(n), `2026-01-0${n + 1}`), true);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["Potasse automatique 2026-01-04.potasse", "Potasse automatique 2026-01-05.potasse", "Potasse automatique 2026-01-06.potasse", "vacances.jpg"]);
+  assert.equal(lastBackup(dir).day, "2026-01-06");
+  assert.equal(autoBackup(path.join(dir, "clé absente"), data(9)), false);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("trouve les passages qui répondent à une question", () => {
+  const decks = [{ name: "Cellule", unit: "page", chunks: [{ from: 1, to: 2, text: "La mitose produit deux cellules identiques.\n" + "Le noyau contient l'ADN de la cellule. ".repeat(30) }, { from: 3, to: 3, text: "La pompe sodium-potassium fait sortir trois ions sodium et entrer deux ions potassium." }] }];
+  const found = search(decks, "Comment marche la pompe sodium potassium ?");
+  assert.equal(found[0].lieu, "page 3");
+  assert.match(found[0].text, /trois ions sodium/);
+  assert.deepEqual(search(decks, "Qui était Napoléon ?"), []);
 });
