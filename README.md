@@ -19,9 +19,10 @@ Les documents se rangent dans des dossiers de travail. Dans un dossier : lire ch
 
 ## Installer
 
-1. Ouvre la page [Releases](../../releases/latest) et télécharge `Potasse-Installation.exe`.
-2. Lance-le. Windows affiche « Windows a protégé votre ordinateur », car l'application n'est pas signée : clique sur « Informations complémentaires », puis « Exécuter quand même ».
+1. [Télécharge Potasse](https://github.com/Syllstars/Potasse/releases/latest/download/Potasse-Installation.exe) (200 Mo). Pas besoin de compte GitHub. Si Edge dit que le fichier « n'est pas couramment téléchargé », clique sur les trois points à côté du fichier, puis « Conserver ».
+2. Ouvre `Potasse-Installation.exe`. Windows affiche « Windows a protégé votre ordinateur », car l'application n'est pas signée : clique sur « Informations complémentaires », puis « Exécuter quand même ».
 3. Au premier démarrage, clique sur « Télécharger l'IA » (2,7 Go, une seule fois). Ensuite, l'application marche sans Internet.
+4. Clique sur « Ajouter un document », choisis un cours et le dossier où le ranger. Compte plusieurs dizaines de minutes par document sur un petit PC : laisse-le allumé et branché. Tu peux lire et t'entraîner dès que la première partie est prête.
 
 Il faut Windows 10 ou 11 en 64 bits, 8 Go de mémoire et 4 Go libres sur le disque.
 
