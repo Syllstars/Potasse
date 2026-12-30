@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { extract, chunk, FORMATS } from "./lib/extract.js";
-import { loadAI } from "./lib/ai.js";
+import { loadAI, engineReady, releaseEngine } from "./lib/ai.js";
 import { withOCR, readImage } from "./lib/ocr.js";
 import QRCode from "qrcode";
 import { readResults, merge, review, weak } from "./lib/bilan.js";
@@ -460,7 +460,7 @@ async function quit(code = 0) {
   app.releaseSingleInstanceLock(); // rouvrir tout de suite doit marcher
   waiting.length = 0;
   job?.controller.abort();
-  await Promise.race([ai && ai.then((a) => a.close()).catch(console.error), new Promise((done) => setTimeout(done, 5000))]);
+  await Promise.race([(ai ? ai.then((a) => a.close()) : Promise.resolve()).then(releaseEngine).catch(console.error), new Promise((done) => setTimeout(done, 5000))]);
   app.exit(code);
 }
 
@@ -468,8 +468,7 @@ async function quit(code = 0) {
 async function check() {
   try {
     const title = await win.webContents.executeJavaScript("potasse.state().then(() => document.querySelector('h1').textContent)");
-    const { getLlama } = await import("node-llama-cpp");
-    const llama = await getLlama({ gpu: false, build: "never" });
+    const { cpuMathCores } = await engineReady();
     const { createCanvas } = await import("@napi-rs/canvas");
     const canvas = createCanvas(600, 120), ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 600, 120);
@@ -485,11 +484,10 @@ async function check() {
       const correction = await (await engine()).correct({ enonce: "Que produit la mitose ?", attendus: ["La mitose produit deux cellules identiques."] }, "La mitose donne quatre cellules différentes.");
       console.log(JSON.stringify({ secondes: (Date.now() - start) / 1000, titre: part.titre, quiz: made.quiz.length, exercices: made.exercices.length, correction }, null, 1));
       if (!part.points.length || !made.quiz.length || correction.note !== 0) throw new Error("Réponse de l'IA inattendue.");
-      await useModel("standard"); // libère l'IA, la recharge et l'essaie, comme un changement de modèle
+      for (let i = 0; i < 3; i++) await useModel("standard"); // libère l'IA, la recharge et l'essaie, comme un changement de modèle
       if (settings.model !== "standard" || restore(unpack(pack({ fiches: all(), sujets: sets.all(), annales: annales.all() })), { fiches: [], sujets: [], annales: [] }).fiches.length !== all().length) throw new Error("Changement de modèle ou sauvegarde en échec.");
     }
-    console.log("VERIFICATION OK", llama.cpuMathCores, "coeurs");
-    await llama.dispose();
+    console.log("VERIFICATION OK", cpuMathCores, "coeurs");
     await quit();
   } catch (e) { console.error(e); app.exit(1); }
 }
