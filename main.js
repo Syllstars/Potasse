@@ -425,7 +425,8 @@ const api = {
     closeTransfer();
     const decks = ids.map(read).filter((d) => d.parts.length);
     const scopes = new Set(decks.flatMap((d) => [d.id, d.folder && `dossier ${d.folder}`]));
-    const name = decks.length === 1 ? title(decks[0]) : `${decks.length} cours`;
+    const count = new Set(decks.map((d) => d.folder)).size;
+    const name = decks.length === 1 ? title(decks[0]) : `${count > 1 ? `${count} dossiers, ` : ""}${decks.length} cours`;
     transfer = await openTransfer({ name, payload: decks.length ? toPhone(decks.map(view), sets.all().filter((s) => ["quiz", "vraifaux", "erreur"].includes(s.kind) && scopes.has(s.scope))) : "", onResults: importResults, onPhone: () => send("phone") });
     transfer.awake = powerSaveBlocker.start("prevent-display-sleep"); // un PC en veille ne répond plus au téléphone
     return Promise.all(transfer.urls.map(async (url) => ({ url, qr: await QRCode.toDataURL(url, { width: 280, margin: 2 }) })));

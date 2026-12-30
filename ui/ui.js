@@ -434,17 +434,35 @@ on("#back", () => {
 on("#train", () => go({ screen: "train" }));
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = run(() => go({ screen: b.dataset.view }));
 on("#wifi", async () => {
-  const codes = await potasse.openTransfer(place().ids);
+  // Depuis un dossier : les autres dossiers prêts peuvent partir avec lui, dans le même code. Chaque case cochée fait un nouveau code.
+  const ready = ["", ...folders()].filter((f) => inside(f).some((d) => d.done)), choice = !doc && ready.length > 1;
+  const box = (text, checked) => { const label = el("label"), input = el("input", "", { type: "checkbox", checked }); label.append(input, text); return { label, input }; };
+  const every = box("Tous les dossiers", false), boxes = ready.map((f) => ({ f, ...box(`${f || "À ranger"} (${inside(f).filter((d) => d.done).length} cours)`, f === folder) }));
+  $("#toSend").hidden = !choice;
+  $("#toSend").replaceChildren($("#toSend legend"), ...[every, ...boxes].map((b) => b.label));
+  await showCodes(place().ids);
+  $("#transfer").showModal();
+  const changed = () => {
+    every.input.checked = boxes.every((b) => b.input.checked);
+    return showCodes(boxes.filter((b) => b.input.checked).flatMap((b) => inside(b.f).map((d) => d.id))).catch((e) => { $("#phone").textContent = e.message; });
+  };
+  for (const b of boxes) b.input.onchange = changed;
+  every.input.onchange = () => { for (const b of boxes) b.input.checked = every.input.checked; return changed(); };
+});
+// Un code à la fois, dans l'ordre des clics : deux cases cochées très vite, et c'est le dernier choix qui part.
+let codesTurn = Promise.resolve();
+const showCodes = (ids) => (codesTurn = codesTurn.catch(() => {}).then(() => makeCodes(ids)));
+async function makeCodes(ids) {
+  const codes = await potasse.openTransfer(ids);
   const showCode = () => { $("#qr").src = codes[0].qr; $("#url").textContent = codes[0].url; };
   showCode();
-  $("#phone").textContent = "En attente du téléphone…";
+  $("#phone").textContent = ids.length ? "En attente du téléphone…" : "Aucun dossier coché : ce code sert seulement à recevoir le bilan du téléphone.";
   $("#help").hidden = true;
   $("#other").hidden = codes.length < 2;
   $("#other").onclick = () => { codes.push(codes.shift()); showCode(); };
-  $("#transfer").showModal();
   clearTimeout(waitingPhone);
   waitingPhone = setTimeout(() => { $("#phone").textContent = "Le téléphone n'est pas encore arrivé jusqu'au PC. Si sa page charge sans fin :"; $("#help").hidden = false; }, 20000);
-});
+}
 let waitingPhone; // l'aide s'affiche si le téléphone n'arrive pas
 const phoneDone = () => { clearTimeout(waitingPhone); waitingPhone = 0; $("#help").hidden = true; };
 potasse.onPhone(() => { phoneDone(); $("#phone").textContent = "Téléphone connecté. Continue sur son écran."; });

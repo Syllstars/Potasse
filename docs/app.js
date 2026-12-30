@@ -2,13 +2,37 @@
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
-// ponytail: localStorage, limité à environ 5 Mo (plusieurs dizaines de cours) ; passer à IndexedDB si ça déborde.
+// Les cours vont dans IndexedDB : localStorage déborde vers une trentaine de cours sur iPhone. Le reste, léger, reste dans localStorage.
+// `shelf` les garde tous sous la main. La base est rouverte à chaque fois : Safari perd la connexion quand l'application passe en arrière-plan.
+const shelf = new Map();
+const store = (mode, work) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("potasse", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("cours");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result, tx = db.transaction("cours", mode), asked = work(tx.objectStore("cours"));
+    tx.oncomplete = () => { db.close(); resolve(asked?.result); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  };
+});
+// Tout ou rien : un envoi trop gros ne laisse pas la moitié des cours.
+async function shelve(decks) {
+  await store("readwrite", (s) => { for (const d of decks) s.put(d, d.id); });
+  for (const d of decks) shelf.set(d.id, d);
+}
+async function openShelf() {
+  for (const d of await store("readonly", (s) => s.getAll())) shelf.set(d.id, d);
+  // Cours reçus avant la version 0.9.0.
+  const old = Object.keys(localStorage).filter((k) => k.startsWith("deck-"));
+  if (old.length) { await shelve(old.map((k) => load(k)).filter((d) => d && !shelf.has(d.id))); old.forEach((k) => localStorage.removeItem(k)); }
+}
+
 const load = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) ?? empty; } catch { return empty; } };
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 const courses = () => load("cours", []); // [{ id, name, folder, folderId, folderDate: date du nom du dossier, renamed: nom changé ici }]
 const answers = (id) => load("reponses-" + id, []);
 const record = (id, answer) => save("reponses-" + id, [...answers(id), answer]);
-const load1 = (id) => ({ ...load("deck-" + id), answers: answers(id) });
+const load1 = (id) => ({ ...shelf.get(id), answers: answers(id) });
 
 // Quiz reçus et jamais ouverts : la pastille « Nouveau » les suit jusqu'au dossier.
 const fresh = (test) => { const ids = new Set(load("nouveaux", [])); return load("sujets", []).filter((s) => ids.has(s.id) && test(s)).length; };
@@ -41,25 +65,29 @@ function whatsNew(data) {
   const known = data.cours.filter((d) => here.has(d.id));
   if (!known.length) return null;
   const names = [...new Set(known.map((d) => courses().find((c) => c.id === d.id)).map((c) => c.folder || c.name))];
-  const grown = known.filter((d) => size(d) > size(load("deck-" + d.id))), kinds = { quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur" };
+  const grown = known.filter((d) => size(d) > size(shelf.get(d.id))), kinds = { quiz: "Quiz", vraifaux: "Vrai ou faux", erreur: "Trouver l'erreur" };
   const sets = (data.sujets ?? []).filter((s) => !had.has(s.id));
-  const written = known.reduce((n, d) => n + d.parts.reduce((m, p, i) => m + Math.max(0, p.exercices.length - (load("deck-" + d.id).parts[i]?.exercices.length ?? 0)), 0), 0);
+  const written = known.reduce((n, d) => n + d.parts.reduce((m, p, i) => m + Math.max(0, p.exercices.length - (shelf.get(d.id).parts[i]?.exercices.length ?? 0)), 0), 0);
+  // Plusieurs dossiers dans l'envoi : chaque ligne dit lequel, et un dossier entièrement nouveau tient en une ligne.
+  const folders = [...new Set(data.cours.map((d) => d.folder))], many = folders.length > 1, of = (f) => data.cours.filter((d) => d.folder === f);
+  const whole = new Set(many ? folders.filter((f) => f && !of(f).some((d) => here.has(d.id))) : []), where = (f) => (many && f ? ` (${f})` : "");
+  const folderOf = (s) => (s.scope.startsWith("dossier ") ? s.scope.slice(8) : data.cours.find((d) => d.id === s.scope)?.folder);
   const lines = [
-    ...data.cours.filter((d) => !here.has(d.id)).map((d) => `Cours : ${d.name}`),
-    ...sets.map((s) => (s.name.startsWith(kinds[s.kind]) ? s.name : `${kinds[s.kind] ?? "Quiz"} : ${s.name}`)),
+    ...[...whole].map((f) => `Dossier : ${f}, ${of(f).length} cours`),
+    ...data.cours.filter((d) => !here.has(d.id) && !whole.has(d.folder)).map((d) => `Cours : ${d.name}${where(d.folder)}`),
+    ...sets.filter((s) => !whole.has(folderOf(s))).map((s) => (s.name.startsWith(kinds[s.kind]) ? s.name : `${kinds[s.kind] ?? "Quiz"} : ${s.name}`) + where(folderOf(s))),
     ...(written ? [`${written} exercice${written > 1 ? "s" : ""}`] : []),
   ];
   if (!lines.length && grown.length) lines.push(...grown.map((d) => `Cours complété : ${d.name}`));
   return { names, lines, kept: known.reduce((n, d) => n + lastByKey(answers(d.id)).size, 0) };
 }
 
-function addCourse(data) {
+async function addCourse(data) {
+  try { await shelve(data.cours.filter((d) => !shelf.has(d.id) || size(d) >= size(shelf.get(d.id)))); } catch { throw new Error("Mémoire du téléphone pleine : rien n'a été ajouté. Supprime un ancien cours."); }
   const had = new Set([...load("sujets", []), ...courses()].map((x) => x.id)), folders = new Set(courses().map((c) => c.folder));
   const added = [...data.cours.filter((d) => d.folder && folders.has(d.folder)), ...(data.sujets ?? [])].map((x) => x.id).filter((id) => !had.has(id));
   const kept = {}; // nom sur le PC → nom gardé sur le téléphone, parce qu'il est plus récent
   for (const deck of data.cours) {
-    const old = load("deck-" + deck.id);
-    try { if (!old || size(deck) >= size(old)) save("deck-" + deck.id, deck); } catch { throw new Error("Mémoire pleine : supprime un ancien cours."); }
     const { id, name, folderId } = deck, mine = courses().find((c) => c.id === id);
     // Les cours du même dossier, même s'il porte un autre nom ici. Sans identifiant : reçus par une ancienne version.
     const same = (c) => folderId ? c.folderId === folderId || (!c.folderId && !!mine?.folder && !mine.folderId && c.folder === mine.folder) : folderId === undefined && c.id === id;
@@ -90,7 +118,7 @@ function top(title, up, label) {
 }
 // Quiz et cartes d'un cours, d'après la dernière réponse à chaque question. Les exercices écrits se corrigent sur le PC.
 function score(id) {
-  const last = [...lastByKey(answers(id)).values()], { parts } = load("deck-" + id), kept = last.filter((a) => !a.non && !parts[a.p]?.[LISTS[a.t]]?.[a.i]?.retire), known = kept.filter((a) => a.t !== "e");
+  const last = [...lastByKey(answers(id)).values()], { parts } = shelf.get(id), kept = last.filter((a) => !a.non && !parts[a.p]?.[LISTS[a.t]]?.[a.i]?.retire), known = kept.filter((a) => a.t !== "e");
   return {
     good: known.filter((a) => a.ok).length, total: known.length,
     missed: known.filter((a) => !a.ok).flatMap((a) => parts[a.p]?.[LISTS[a.t]][a.i] ?? []),
@@ -119,7 +147,7 @@ function home() {
     main.append(el("p", "D'abord, installe Potasse : touche Partager, puis « Sur l'écran d'accueil », et ouvre-le depuis son icône.", { className: "box" }));
   if (list.length) main.append(el("button", "Mon bilan", { className: "button", onclick: () => bilan() }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
-  if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
+  if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { await addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
 }
 
 // Le bilan de tous les cours, ou d'un seul dossier.
@@ -166,7 +194,7 @@ async function copyResults(e) {
 
 const TABS = { fiche: "Cours", schemas: "Carte mentale", train: "S'entraîner" };
 function open(id, tab = "fiche") {
-  const deck = load("deck-" + id);
+  const deck = shelf.get(id);
   if (!deck) return home();
   opened(id);
   const { folder } = courses().find((c) => c.id === id);
@@ -180,7 +208,8 @@ function open(id, tab = "fiche") {
   if (tab !== "train") { main.className = "frame"; return page(deck[tab], TABS[tab]); }
   const up = () => open(id, "train"), forget = el("button", "Supprimer ce cours du téléphone", { className: "button", onclick: () => {
     if (!forget.dataset.sure) { forget.dataset.sure = 1; forget.textContent = "Toucher encore pour supprimer le cours et ses réponses"; return; }
-    localStorage.removeItem("deck-" + id);
+    shelf.delete(id);
+    store("readwrite", (s) => s.delete(id));
     localStorage.removeItem("reponses-" + id);
     save("cours", courses().filter((c) => c.id !== id));
     home();
@@ -281,10 +310,10 @@ function ask(data, { names, lines, kept }) {
   const list = el("ul");
   list.append(...lines.map((t) => el("li", t)));
   $("already-what").replaceChildren(el("p", `« ${names.join(" », « ")} » ${names.length > 1 ? "sont" : "est"} déjà sur ton téléphone.`), el("p", lines.length ? "Nouveau dans cet envoi :" : "Il n'y a rien de nouveau dans cet envoi."), ...(lines.length ? [list] : []),
-    el("p", kept ? `Tes ${kept} réponses sont gardées, même si tu ne les as pas encore envoyées au PC.`.replace("Tes 1 réponses sont gardées, même si tu ne les as", "Ta réponse est gardée, même si tu ne l'as") : "Rien n'est effacé.", "soft"));
+    el("p", kept > 1 ? `Tes ${kept} réponses sont gardées, même si tu ne les as pas encore envoyées au PC.` : kept ? "Ta réponse est gardée, même si tu ne l'as pas encore envoyée au PC." : "Rien n'est effacé.", "soft"));
   $("already-add").textContent = lines.length ? "Ajouter les nouveautés" : "D'accord";
   $("already-status").textContent = "";
-  $("already-add").onclick = () => { try { addCourse(data); $("already").close(); home(); } catch (e) { $("already-status").textContent = e.message; } };
+  $("already-add").onclick = async () => { try { await addCourse(data); $("already").close(); home(); } catch (e) { $("already-status").textContent = e.message; } };
   $("add").close();
   $("already").showModal();
 }
@@ -293,7 +322,7 @@ $("already-cancel").onclick = () => $("already").close();
 const receive = async (get) => {
   try {
     const data = readCourse(await get()), news = whatsNew(data);
-    if (!news) { addCourse(data); $("add").close(); return home(); }
+    if (!news) { await addCourse(data); $("add").close(); return home(); }
     ask(data, news);
   } catch (e) { $("add-status").textContent = e.name === "NotAllowedError" ? "Autorise le collage, puis réessaie." : e.message; }
 };
@@ -301,4 +330,4 @@ $("paste").onclick = () => receive(() => navigator.clipboard.readText());
 $("file").onchange = (e) => { const [f] = e.target.files; if (f) receive(() => f.text()).then(() => (e.target.value = "")); };
 $("close").onclick = () => $("add").close();
 navigator.serviceWorker?.register("sw.js");
-home();
+openShelf().then(home, () => main.replaceChildren(el("p", "Potasse n'arrive pas à lire la mémoire du téléphone. Ferme l'application, puis rouvre-la. Tes cours ne sont pas effacés.", "box")));

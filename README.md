@@ -28,7 +28,7 @@ Une seule fois : ouvre [cette page](https://syllstars.github.io/Potasse/) dans S
 
 Pour chaque cours, avec l'iPhone sur le même Wi-Fi que le PC :
 
-1. Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le QR code avec l'appareil photo.
+1. Sur le PC, clique sur « Envoyer vers l'iPhone » et scanne le QR code avec l'appareil photo. Coche d'autres dossiers, ou « Tous les dossiers », pour tout envoyer avec le même code.
 2. Touche « Copier le cours », ouvre Potasse depuis son icône, puis « Ajouter un cours » et « Coller le cours ».
 3. Après les révisions, « Mon bilan » montre tes résultats sur l'iPhone. Pour les envoyer au PC, touche « Copier pour le PC », scanne de nouveau le QR code et colle le bilan sur la page. Sur le PC, « Exercices » corrige les réponses écrites et « Mon bilan » crée un examen sur les points faibles.
 
