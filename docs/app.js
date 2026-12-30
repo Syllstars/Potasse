@@ -1,5 +1,5 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
-const VERSION = "1.1.0"; // la même que dans sw.js
+const VERSION = "1.2.0"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 

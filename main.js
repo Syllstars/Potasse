@@ -16,7 +16,7 @@ import { newer } from "./lib/update.js";
 import { autoBackup, lastBackup, pack, unpack, restore } from "./lib/backup.js";
 import { title } from "./lib/title.js";
 import { search } from "./lib/question.js";
-import { minutesLeft, newPace } from "./lib/pace.js";
+import { minutesLeft, newPace, EFFORT } from "./lib/pace.js";
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { win?.restore(); win?.focus(); });
@@ -37,7 +37,7 @@ const models = () => [...MODELS, ...(settings.own ? [{ id: "perso", file: "model
 const modelPath = ({ file }) => path.join(DATA, file);
 const installed = (model) => fs.existsSync(modelPath(model));
 // Carte graphique. `gpuTrial` reste écrit si Potasse plante pendant que l'IA s'y charge : au lancement suivant, elle s'en passe.
-if (settings.gpuTrial) saveSettings({ gpu: false, gpuTrial: undefined, pace: undefined });
+if (settings.gpuTrial) saveSettings({ gpu: false, gpuTrial: undefined, pace: undefined, step: undefined });
 let gpuFailed = false;
 const pc = () => ({ ram: os.totalmem() / 2 ** 30, vram: settings.vram ?? 0, gpu: !gpuFailed && settings.gpu !== false && (settings.vram ?? 0) >= ENOUGH });
 const gpuKnown = videoMemory().then((vram) => { if (vram !== settings.vram) saveSettings({ vram }); }).catch(console.error);
@@ -122,7 +122,7 @@ const test = (ready) => ready.correct({ enonce: "Que produit la mitose ?", atten
 const engine = () => (ai ??= gpuKnown.then(() => load(MODEL())).catch((e) => {
   if (!gpuFailed) throw e;
   console.error(e);
-  saveSettings({ pace: undefined });
+  saveSettings({ pace: undefined, step: undefined });
   return load(MODEL()); // l'IA d'avant, si celle-ci avait besoin de la carte
 }).catch((e) => { ai = null; throw e; }));
 
@@ -212,7 +212,7 @@ async function useModel(id) {
     // Un modèle qui n'a pas besoin de la carte graphique a droit à un second essai sans elle.
     await trial.catch((e) => { if (!gpuFailed || model.vram) throw e; return (trial = attempt()); });
     await test(await trial);
-    saveSettings({ model: id, pace: undefined });
+    saveSettings({ model: id, pace: undefined, step: undefined });
   } catch (e) {
     ai = null;
     if (model.vram) gpuFailed = false; // trop gros pour la carte : l'ancien modèle, lui, y a peut-être sa place
@@ -265,12 +265,23 @@ function excerpt(text, max = 3500) {
 
 // Crée un quiz, des exercices ou un examen sur un ou plusieurs cours. `annale` : sujet à imiter ; `weak` : cible les points faibles.
 // La création est notée sur le disque à chaque étape : elle reprend au même point après une pause ou une fermeture.
-function createSet({ scope, ids, kind, annale, weak: focus }) {
-  const task = { id: randomUUID(), date: new Date().toISOString(), scope, ids, kind, annale, focus, done: 0, total: 3 };
+function createSet({ scope, ids, kind, annale, weak: focus }, rank = 0) {
+  const task = { id: randomUUID(), date: new Date(Date.now() + rank).toISOString(), scope, ids, kind, annale, focus, done: 0, total: 3 };
   tasks.write(task);
   creating.push(task);
   send("change");
   return launch(task);
+}
+// Un entraînement de chaque type demandé, à la suite. Chacun est prêt dès qu'il est fini, et un échec n'arrête pas les suivants.
+const createAll = ({ scope, ids, kinds }) => Object.keys(LABELS)
+  .filter((kind) => kinds.includes(kind) && !creating.some((c) => c.scope === scope && c.kind === kind))
+  .forEach((kind, rank) => { createSet({ scope, ids, kind }, rank).catch((e) => send("change", undefined, e.message)); });
+// Arrête les créations d'un dossier ou d'un document. Celles qui sont finies restent.
+function cancelCreating(scope) {
+  const current = creating[0]?.scope === scope;
+  for (const task of creating.filter((c) => c.scope === scope)) { creating.splice(creating.indexOf(task), 1); tasks.remove(task.id); }
+  if (current) making?.abort();
+  send("change");
 }
 let making; // de quoi interrompre l'étape de création en cours
 function launch(task) {
@@ -281,7 +292,7 @@ function launch(task) {
     const awake = powerSaveBlocker.start("prevent-app-suspension");
     try {
       if (!task.set) {
-        const decks = ids.map(read);
+        const decks = ids.filter((id) => fs.existsSync(file(id))).map(read); // un document a pu être supprimé pendant l'attente
         const slots = focus
           ? decks.flatMap((d) => weak(review(d)).map((r) => ({ id: d.id, p: r.part, missed: r.missed, taux: r.taux }))).sort((a, b) => a.taux - b.taux)
           : decks.flatMap((d) => d.parts.map((part, p) => ({ id: d.id, p, used: part.quiz.length + part.exercices.length * 3 + Math.random() }))).sort((a, b) => a.used - b.used);
@@ -301,13 +312,17 @@ function launch(task) {
       while (task.done < plan.length) {
         const { w, ...order } = plan[task.done], { id, p, missed } = slots[task.done % slots.length];
         try {
+          await engine();
+          const begun = Date.now();
           const { chunks, parts } = read(id), ai = await engine();
           const make = () => ai.make(excerpt(chunks[p].text), { ...order, missed, known: parts[p].quiz.map((q) => q.question) }, { signal });
           let made = await make();
           if (!made.quiz.length && !made.exercices.length) made = await make(); // tout a été écarté à la relecture : un second essai
+          signal.throwIfAborted(); // mis en pause ou arrêté à l'instant
           const deck = read(id); // relu ici : une réponse a pu être enregistrée entre-temps
           for (const list of ["quiz", "exercices"]) for (const item of made[list]) set[list].push({ id, p, i: deck.parts[p][list].push(item) - 1, ...(w && { w }) });
           write(deck);
+          saveSettings({ step: newPace(settings.step, (Date.now() - begun) / EFFORT[kind]) });
         } catch (e) { if (signal.aborted) throw e; console.error(e); failure = e; } // une question ratée n'annule pas les autres
         task.done++;
         tasks.write(task);
@@ -321,10 +336,10 @@ function launch(task) {
       announce({ text: `« ${name} » est prêt.`, scope: task.scope, kind });
       return set.id;
     } catch (e) {
-      if (!signal.aborted) throw e;
+      if (!signal.aborted) throw new Error(`${LABELS[kind]} : ${e.message}`, { cause: e });
     } finally {
       powerSaveBlocker.stop(awake);
-      if (!signal.aborted) { creating.splice(creating.indexOf(task), 1); tasks.remove(task.id); }
+      if (!signal.aborted && creating.includes(task)) { creating.splice(creating.indexOf(task), 1); tasks.remove(task.id); }
       send("change");
     }
   };
@@ -431,6 +446,9 @@ const api = {
     decks: withTimes(all().map(summary)),
     paused: !!settings.paused,
     busy: { cours: new Set([job?.id, ...waiting].filter(Boolean)).size, creations: creating.length },
+    creating: creating.map(({ scope, kind, done, total }) => ({ scope, kind, done, total })),
+    step: settings.step ?? settings.pace ?? 0,
+    effort: EFFORT,
     news: sets.all().filter((s) => s.neuf).map(({ id, scope, kind }) => ({ id, scope, kind })),
   }),
   seen: (id) => {
@@ -472,7 +490,7 @@ const api = {
     return { ram: Math.round(os.totalmem() / 2 ** 30), vram: vram >= ENOUGH ? vram : 0, gpu: settings.gpu !== false, failed: gpuFailed, list: models().filter((m) => !m.vram || installed(m) || vram >= m.vram).map((m) => ({ id: m.id, name: m.name, note: m.note, size: m.size, enough: suits(m, pc()), advised: m.id === best, installed: installed(m), used: m.id === current().id && installed(m) })) };
   },
   // Pris en compte au prochain lancement : le moteur ne démarre qu'une fois.
-  useGpu: (on) => { saveSettings({ gpu: !!on, pace: undefined }); },
+  useGpu: (on) => { saveSettings({ gpu: !!on, pace: undefined, step: undefined }); },
   useModel,
   addModel: async () => {
     const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters: [{ name: "Modèle d'IA", extensions: ["gguf"] }], properties: ["openFile"] });
@@ -518,7 +536,7 @@ const api = {
   stop: (id) => { write({ ...read(id), paused: true }); stop(id); },
   remove: async (id) => {
     const { response } = await dialog.showMessageBox(win, { type: "warning", message: `Supprimer « ${title(read(id))} » et ses exercices ?`, detail: "Le document d'origine n'est pas touché.", buttons: ["Supprimer", "Annuler"], defaultId: 1, cancelId: 1 });
-    if (response === 0) { stop(id); fs.rmSync(file(id), { force: true }); for (const s of sets.all()) if (s.scope === id) sets.remove(s.id); }
+    if (response === 0) { stop(id); cancelCreating(id); fs.rmSync(file(id), { force: true }); for (const s of sets.all()) if (s.scope === id) sets.remove(s.id); }
     return response === 0;
   },
   rename: (id, name) => { if (label(name)) write({ ...read(id), name: label(name), named: true }); send("change", id); },
@@ -551,7 +569,7 @@ const api = {
     creating: creating.filter((c) => c.scope === scope && c.kind === kind),
     annales: kind === "examen" ? annales.all().filter((a) => a.scope === scope).map(({ id, name }) => ({ id, name })) : [],
   }),
-  createSet,
+  createSet, createAll, cancelCreating,
   // { version, newer: numéro plus récent ou null }, `newer` absent si on n'a pas pu vérifier.
   version: async () => ({ version: app.getVersion(), ...(await newer(app.getVersion()).then((found) => ({ newer: found?.version ?? null }), () => ({}))) }),
   update: async () => {
@@ -607,7 +625,10 @@ async function quit(code = 0) {
 async function check() {
   try {
     const title = await win.webContents.executeJavaScript("potasse.state().then(() => document.querySelector('h1').textContent)");
-    const { cpuMathCores } = await engineReady(true); // sans carte graphique, comme ici, le moteur doit repasser sur le processeur
+    // Avec l'IA : le chemin d'un vrai PC. Sans elle : force la carte graphique, absente ici, et le moteur doit repasser sur le processeur.
+    await gpuKnown;
+    const { cpuMathCores, gpu } = await engineReady(process.argv.includes("--avec-ia") ? pc().gpu : true), ia = await api.models();
+    if (!ia.vram && (gpu || ia.list.some((m) => m.id === "expert" || m.advised))) throw new Error("Sans grosse carte graphique, rien ne doit changer.");
     const { createCanvas } = await import("@napi-rs/canvas");
     const canvas = createCanvas(600, 120), ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 600, 120);
@@ -628,7 +649,7 @@ async function check() {
       for (let i = 0; i < 3; i++) await useModel("standard"); // libère l'IA, la recharge et l'essaie, comme un changement de modèle
       if (settings.model !== "standard" || restore(unpack(pack({ fiches: all(), sujets: sets.all(), annales: annales.all() })), { fiches: [], sujets: [], annales: [] }).fiches.length !== all().length) throw new Error("Changement de modèle ou sauvegarde en échec.");
     }
-    console.log("VERIFICATION OK", cpuMathCores, "coeurs");
+    console.log("VERIFICATION OK", cpuMathCores, "coeurs", `version ${app.getVersion()}`, `${all().length} cours`, `carte ${ia.vram} Go`, `modèle ${current().id}`, `proposés : ${ia.list.map((m) => m.id)}`);
     await quit();
   } catch (e) { console.error(e); app.exit(1); }
 }

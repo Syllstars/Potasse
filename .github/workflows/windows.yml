@@ -19,6 +19,9 @@ jobs:
       # Lance l'application fabriquée, télécharge l'IA, écrit une fiche et corrige une réponse, comme chez un utilisateur.
       - run: node test/smoke.js "dist/win-unpacked/Potasse.exe" --avec-ia
         timeout-minutes: 25
+      # Installe la dernière version publiée, puis celle-ci par-dessus : les cours et les réglages doivent rester.
+      - run: node test/update.js dist/Potasse-Installation.exe
+        timeout-minutes: 10
       - uses: actions/upload-artifact@v4
         with:
           name: Potasse-Installation
