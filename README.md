@@ -52,11 +52,10 @@ Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne v
 - À l'ouverture, Potasse signale un entraînement jamais fait depuis 3 jours, et un téléphone qui n'a rien reçu depuis 7 jours.
 - Chaque message se coupe dans « Réglages », sur le PC et sur l'iPhone.
 
-## Classeurs, couleur et Anki
+## Classeurs et couleur
 
 - **Classeurs** : « + Nouveau classeur » regroupe des dossiers par thème. Le crayon à côté de son nom change le nom ou les dossiers. L'iPhone reçoit ce rangement avec les cours.
 - **Couleur** : jaune, bleu, vert, rose ou violet, dans « Réglages », séparément sur le PC et sur l'iPhone.
-- **Anki** (facultatif, coupé au départ) : « Connecter Anki » dans « Réglages » ajoute « Envoyer vers Anki » sur chaque dossier et chaque cours. Renvoyer un cours met les cartes à jour sans doublon, et garde la progression dans Anki. Potasse ne met rien en ligne ; la synchronisation d'Anki, elle, passe par Internet si tu l'as activée.
 
 ## Changer de PC ou d'IA
 
