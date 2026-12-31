@@ -541,12 +541,13 @@ const api = {
   restore: async () => {
     const { filePaths: [f] } = await dialog.showOpenDialog(win, { filters: backupFilter, properties: ["openFile"] });
     if (!f) return "";
-    const { fiches, sujets, annales: old, kept } = restore(unpack(await fs.promises.readFile(f)), { fiches: all(), sujets: sets.all(), annales: annales.all() });
+    const saved = unpack(await fs.promises.readFile(f)), { damaged } = saved;
+    const { fiches, sujets, annales: old, kept } = restore(saved, { fiches: all(), sujets: sets.all(), annales: annales.all() });
     // Les cours en dernier : si l'écriture s'arrête, recommencer reprend tout ce qui manque.
     old.forEach(annales.write); sujets.forEach(sets.write); fiches.forEach(write);
     resumeAll();
     send("change");
-    return `${count(fiches.length)} ${fiches.length > 1 ? "ajoutés" : "ajouté"}.${kept ? ` ${count(kept)} déjà sur ce PC, laissé${kept > 1 ? "s" : ""} tel${kept > 1 ? "s" : ""} quel${kept > 1 ? "s" : ""}.` : ""}`;
+    return `${count(fiches.length)} ${fiches.length > 1 ? "ajoutés" : "ajouté"}.${kept ? ` ${count(kept)} déjà sur ce PC, laissé${kept > 1 ? "s" : ""} tel${kept > 1 ? "s" : ""} quel${kept > 1 ? "s" : ""}.` : ""}${damaged ? ` ${damaged} élément${damaged > 1 ? "s abîmés, laissés" : " abîmé, laissé"} de côté.` : ""}`;
   },
   pick: async () => (await dialog.showOpenDialog(win, { filters, properties: ["openFile", "multiSelections"] })).filePaths,
   add: (files, folder) => add(files.map(String), folder),

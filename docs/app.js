@@ -1,5 +1,6 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
-const VERSION = "1.4.0"; // la même que dans sw.js
+import { isCourse, isSet } from "./forme.js";
+const VERSION = "1.4.1"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -54,7 +55,7 @@ function renameFolder(from, to) {
 function readCourse(text) {
   let data;
   try { data = JSON.parse(text); } catch { /* traité juste après */ }
-  if (data?.type !== "potasse-cours" || !Array.isArray(data.cours) || !data.cours.every((d) => /^[\da-f-]{36}$/.test(d?.id) && Array.isArray(d.parts))) throw new Error("Ce n'est pas un cours Potasse. Recopie-le depuis la page du PC.");
+  if (data?.type !== "potasse-cours" || !Array.isArray(data.cours) || !data.cours.every(isCourse) || !(data.sujets ?? []).every?.(isSet)) throw new Error("Ce n'est pas un cours Potasse. Recopie-le depuis la page du PC.");
   return data;
 }
 
