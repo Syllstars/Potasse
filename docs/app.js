@@ -204,13 +204,12 @@ function home() {
   if (list.length) main.append(el("button", "Mon bilan", { className: "button", onclick: () => bilan() }));
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
   if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { await addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
-  if (list.length) main.append(el("button", "Rappels", { className: "button", onclick: reminder }));
-  main.append(el("h2", "Taille du texte"), sizes(), el("h2", "Couleur"), tints(), about);
+  main.append(el("button", "Réglages", { className: "button", onclick: settings }), about);
 }
 
-// Rappel dans le calendrier de l'iPhone : lui seul peut prévenir quand Potasse est fermé, sans serveur.
-function reminder() {
-  top("Rappels", home, "Mes cours");
+// Taille, couleur, messages et rappel. Le calendrier de l'iPhone : lui seul peut prévenir quand Potasse est fermé, sans serveur.
+function settings() {
+  top("Réglages", home, "Mes cours");
   const mine = { time: "1830", days: "jours", ...load("rappel", {}) }, time = el("select"), days = el("select");
   time.append(...Array.from({ length: 32 }, (_, i) => { const h = 7 + (i >> 1), m = i % 2 ? "30" : "00"; return el("option", `${h} h ${m}`, { value: String(h).padStart(2, "0") + m }); }));
   days.append(...Object.entries({ jours: "Tous les jours", semaine: "Du lundi au vendredi", weekend: "Le week-end" }).map(([value, name]) => el("option", name, { value })));
@@ -231,7 +230,7 @@ function reminder() {
     line.append(input, text);
     return line;
   };
-  main.replaceChildren(el("h2", "Messages à l'ouverture de Potasse"), toggle("retard", "Un entraînement n'est pas fait depuis 3 jours"), toggle("telephone", "Le PC n'a rien envoyé depuis 7 jours"),
+  main.replaceChildren(el("h2", "Taille du texte"), sizes(), el("h2", "Couleur"), tints(), el("h2", "Messages à l'ouverture de Potasse"), toggle("retard", "Un entraînement n'est pas fait depuis 3 jours"), toggle("telephone", "Le PC n'a rien envoyé depuis 7 jours"),
     el("h2", "Rappel dans le calendrier"), el("p", "L'iPhone te préviendra à l'heure choisie, même si Potasse est fermé."), box, link,
     el("p", "Touche ensuite « Ajouter », ou « Tout ajouter ». Il faut Internet pour cette étape."),
     el("h2", "Rien ne s'ouvre ?"), el("p", "Copie l'adresse, puis colle-la dans Safari.", "soft"), copy,

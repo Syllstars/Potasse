@@ -48,14 +48,14 @@ Les cours et les réponses passent directement entre le PC et l'iPhone. Ils ne v
 
 ## Rappels
 
-- **Sur l'iPhone**, « Rappels », en bas de l'accueil, ajoute un rappel de révision au calendrier : il sonne même si Potasse est fermé. Pour l'arrêter, supprime « Réviser avec Potasse » dans l'application Calendrier, avec les événements suivants.
+- **Sur l'iPhone**, « Réglages », en bas de l'accueil, ajoute un rappel de révision au calendrier : il sonne même si Potasse est fermé. Pour l'arrêter, supprime « Réviser avec Potasse » dans l'application Calendrier, avec les événements suivants.
 - À l'ouverture, Potasse signale un entraînement jamais fait depuis 3 jours, et un téléphone qui n'a rien reçu depuis 7 jours.
-- Chaque message se coupe dans « Réglages » sur le PC, et dans « Rappels » sur l'iPhone.
+- Chaque message se coupe dans « Réglages », sur le PC et sur l'iPhone.
 
 ## Classeurs, couleur et Anki
 
 - **Classeurs** : « + Nouveau classeur » regroupe des dossiers par thème. Le crayon à côté de son nom change le nom ou les dossiers. L'iPhone reçoit ce rangement avec les cours.
-- **Couleur** : jaune, bleu, vert, rose ou violet, dans « Réglages » sur le PC et en bas de l'accueil sur l'iPhone.
+- **Couleur** : jaune, bleu, vert, rose ou violet, dans « Réglages », séparément sur le PC et sur l'iPhone.
 - **Anki** (facultatif, coupé au départ) : « Connecter Anki » dans « Réglages » ajoute « Envoyer vers Anki » sur chaque dossier et chaque cours. Renvoyer un cours met les cartes à jour sans doublon, et garde la progression dans Anki. Potasse ne met rien en ligne ; la synchronisation d'Anki, elle, passe par Internet si tu l'as activée.
 
 ## Changer de PC ou d'IA
@@ -64,7 +64,7 @@ Dans « Réglages », en bas à gauche :
 
 - **Sauvegarder** met tous les cours, quiz et résultats dans un fichier. Copie-le sur une clé USB, installe Potasse sur le nouveau PC, puis choisis « Reprendre une sauvegarde ». Ce qui est déjà sur le nouveau PC n'est pas modifié.
 - **Sauvegarde automatique** : une copie par jour d'utilisation, dans le dossier `Potasse` de l'utilisateur, ou sur une clé USB si tu la choisis. Seules les trois dernières sont gardées. « Reprendre une sauvegarde » les ouvre aussi.
-- **Taille du texte** : normale, grande ou très grande. Sur l'iPhone, elle se règle en bas de l'accueil.
+- **Taille du texte** : normale, grande ou très grande. Elle se choisit séparément sur l'iPhone, dans ses « Réglages ».
 - **L'IA** : un modèle plus puissant peut être téléchargé si le PC a 16 Go de mémoire. On peut aussi ajouter un autre modèle au format .gguf. Potasse l'essaie d'abord et garde l'ancien s'il ne marche pas. Sur un PC avec une carte graphique d'au moins 6 Go, l'IA tourne dessus, et les réglages indiquent le modèle conseillé : jusqu'au modèle Expert (17 Go à télécharger) avec une carte de 20 Go.
 
 ## Mettre à jour
