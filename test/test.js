@@ -25,7 +25,8 @@ import { withOCR, readImage } from "../lib/ocr.js";
 import { linked, toHTML, toPhone } from "../lib/export.js";
 import { toAnki, notes } from "../lib/anki.js";
 import { DatabaseSync } from "node:sqlite";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync, strToU8 } from "fflate";
+import { isCourse, isSet } from "../docs/forme.js";
 import { title } from "../lib/title.js";
 import { minutesLeft, newPace } from "../lib/pace.js";
 import { unsent } from "../lib/rappel.js";
@@ -276,8 +277,8 @@ test("choisit la révision du jour", () => {
 test("sauvegarde et reprend tout sur un autre PC, sans rien écraser", () => {
   const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, date = "2026-12-29";
   const deck = (n, folder, folderId) => ({ id: id(n), name: `D${n}`, date, folder, folderId, parts: [], chunks: [] });
-  const set = (n, scope, ...refs) => ({ id: id(n), scope, name: "Quiz", date, quiz: refs.map((r) => ({ id: id(r), p: 0, i: 0 })) });
-  const saved = { fiches: [deck(1, "Biologie", "a"), deck(2, "Biologie", "a"), deck(3, "Maths", "m")], sujets: [set(10, "dossier Biologie", 1, 2), set(11, "dossier Maths", 3), set(12, id(2), 2)], annales: [{ id: id(20), scope: "dossier Biologie", name: "2024", date }] };
+  const set = (n, scope, ...refs) => ({ id: id(n), scope, name: "Quiz", kind: "quiz", date, quiz: refs.map((r) => ({ id: id(r), p: 0, i: 0 })), exercices: [], scores: [] });
+  const saved = { fiches: [deck(1, "Biologie", "a"), deck(2, "Biologie", "a"), deck(3, "Maths", "m")], sujets: [set(10, "dossier Biologie", 1, 2), set(11, "dossier Maths", 3), set(12, id(2), 2)], annales: [{ id: id(20), scope: "dossier Biologie", name: "2024", date, text: "Sujet" }] };
   const back = unpack(pack(saved));
   const empty = restore(back, { fiches: [], sujets: [], annales: [] });
   assert.deepEqual(JSON.parse(JSON.stringify(empty)), { ...saved, kept: 0 });
@@ -286,6 +287,33 @@ test("sauvegarde et reprend tout sur un autre PC, sans rien écraser", () => {
   assert.deepEqual([some.kept, some.fiches.map((d) => [d.name, d.folder, d.folderId]), some.sujets.map((s) => s.scope), some.annales[0].scope], [1, [["D2", "Bio", "a"], ["D3", "maths", "z"]], ["dossier maths", id(2)], "dossier Bio"]);
   assert.throws(() => unpack(Buffer.from("autre chose")), /pas une sauvegarde/);
   assert.throws(() => unpack(pack({ fiches: [{ ...deck(1), id: "../../mechant" }], sujets: [], annales: [] })), /pas une sauvegarde/);
+});
+
+test("un fichier abîmé ou piégé n'est jamais enregistré", async () => {
+  const id = "11111111-2222-4333-8444-555555555555", d = "2026-01-01T10:00:00Z";
+  const part = { titre: "A", resume: "R", points: ["p"], definitions: [], from: 1, to: 1, carte: { nom: "A", enfants: [{ nom: "B", enfants: [] }] }, cartes: [{ question: "c", reponse: "r" }], quiz: [{ question: "q", choix: ["a", "b"], bonne: 1, explication: "e" }], exercices: [{ enonce: "x", attendus: ["y"], correction: { note: 1, sur: 1, conseil: "", lignes: [{ verdict: "juste", attendu: "y" }] } }] };
+  const deck = { id, name: "Cours", date: d, folder: "Bio", unit: "page", chunks: [{ from: 1, to: 1, text: "t" }], parts: [part], synthesis: null, resultats: [{ t: "q", p: 0, i: 0, ok: true, d }] };
+  const save = (...fiches) => unpack(pack({ fiches, sujets: [], annales: [] }));
+  assert.equal(save(deck).fiches.length, 1);
+  for (const bad of [{ folder: 5 }, { parts: [{}] }, { parts: [{ ...part, quiz: [{ ...part.quiz[0], bonne: 7 }] }] }, { parts: [{ ...part, from: "<b>" }] }, { chunks: [null] }, { resultats: [{ t: "q", p: 0, i: 9, d }] }, { resultats: [{ t: "q", p: 0, i: 0, d: 5 }] }]) {
+    const { fiches, damaged } = save(deck, { ...deck, ...bad });
+    assert.deepEqual([fiches.length, damaged], [1, 1], JSON.stringify(bad)); // le bon cours est repris quand même
+  }
+  assert.deepEqual(readResults(JSON.stringify({ type: "potasse-resultats", cours: [{ id, reponses: [{ t: "q", p: 0, i: 0, d: 5 }] }] }))[0].reponses, []);
+  // Le téléphone accepte ce que le PC envoie, et l'exemple.
+  const sets = [{ id, scope: "dossier Bio", kind: "quiz", name: "Quiz 1", quiz: [{ id, p: 0, i: 0 }], scores: [] }];
+  for (const text of [toPhone([{ ...deck, total: 1 }], sets), fs.readFileSync(at("../docs/exemple.json"), "utf8")]) {
+    const { cours, sujets } = JSON.parse(text);
+    assert.ok(cours.every(isCourse) && sujets.every(isSet));
+    assert.ok(!isCourse({ ...cours[0], parts: [{}] }) && !isSet({ ...sujets[0], quiz: 3 }));
+  }
+  // Des balises jamais fermées : le temps de lecture ne doit pas exploser.
+  const slow = path.join(os.tmpdir(), `${id}.docx`), start = Date.now();
+  try {
+    fs.writeFileSync(slow, zipSync({ "word/document.xml": strToU8("<w:tab ".repeat(300000) + "a".repeat(200)) }));
+    await extract(slow);
+    assert.ok(Date.now() - start < 5000);
+  } finally { fs.rmSync(slow, { force: true }); }
 });
 
 test("le PDF garde des couleurs claires en thème sombre", () => {

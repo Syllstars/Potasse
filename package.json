@@ -1,6 +1,6 @@
 {
   "name": "potasse",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "type": "module",
   "main": "main.js",
   "dependencies": {
@@ -13,7 +13,7 @@
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
-    "electron": "^45.8.2",
+    "electron": "^45.8.3",
     "electron-builder": "^26.18.0"
   },
   "productName": "Potasse",
@@ -36,6 +36,7 @@
       "ui",
       "docs/reviser.js",
       "docs/film.js",
+      "docs/forme.js",
       "docs/qr",
       "docs/icon-180.png",
       "node_modules/**/*",
@@ -43,6 +44,7 @@
       "!node_modules/@node-llama-cpp/{linux,mac,win-arm64}*/**",
       "!node_modules/@napi-rs/canvas-linux-*/**",
       "!node_modules/@tesseract.js-data/fra/4.0.0/**",
+      "!node_modules/{tar,cmake-js}/**",
       "!node_modules/node-llama-cpp/llama/**/*.{cpp,h}"
     ],
     "win": {
