@@ -2,7 +2,42 @@
 const el = (tag, text = "", props = {}) => Object.assign(document.createElement(tag), { textContent: text }, typeof props === "string" ? { className: props } : props);
 // Une page de cours affichée dans un cadre : sans cette adresse de base, un clic sur une partie du sommaire charge l'application dans le cadre.
 // `size` : taille du texte choisie sur le téléphone, 1 = normale.
-const framed = (html, size = 1) => html.replace("<meta charset", '<base href="about:srcdoc"><meta charset') + (size === 1 ? "" : `<style>html{font-size:${size * 100}%}body{font-size:1.0625rem}</style>`);
+const framed = (html, size = 1) => html.replace("<meta charset", '<base href="about:srcdoc"><meta charset') + tintStyle(true) + (size === 1 ? "" : `<style>html{font-size:${size * 100}%}body{font-size:1.0625rem}</style>`);
+
+// Couleur de Potasse, retenue sur chaque appareil. `mark` : la même, assez foncée pour du texte. Le jaune est dans les feuilles de style.
+const TINTS = {
+  jaune: { accent: "#ffd23f" },
+  bleu: { accent: "#8ec9ff", onaccent: "#0c2740", mark: "#1a5c94", bg: "#f4f8fc", side: "#e6eff7", line: "#cddbe8" },
+  vert: { accent: "#9bdc8a", onaccent: "#12300c", mark: "#2f6b1f", bg: "#f6faf3", side: "#e8f1e2", line: "#d2dfc9" },
+  rose: { accent: "#ffb0c8", onaccent: "#43121f", mark: "#a02d57", bg: "#fdf6f8", side: "#f7e8ed", line: "#ead3da" },
+  violet: { accent: "#c9b8ff", onaccent: "#231548", mark: "#5f45b0", bg: "#f8f6fd", side: "#ece7f8", line: "#d9d1eb" },
+};
+const tint = () => (Object.hasOwn(TINTS, localStorage.getItem("couleur") ?? "") ? localStorage.getItem("couleur") : "jaune");
+// `page` : pour une page de cours, où --accent est la couleur du texte.
+function tintStyle(page) {
+  const t = TINTS[tint()];
+  if (!t.mark) return "";
+  return `<style>:root{${page ? "" : `--accent:${t.accent};--onaccent:${t.onaccent}`}}@media(prefers-color-scheme:light){:root{--bg:${t.bg};--side:${t.side};--line:${t.line};--${page ? "accent" : "mark"}:${t.mark}}}@media(prefers-color-scheme:dark){:root{--${page ? "accent" : "mark"}:${t.accent}}}</style>`;
+}
+function applyTint() {
+  document.querySelector("#tint-style")?.remove();
+  document.head.append(el("style", tintStyle().replace(/<\/?style>/g, ""), { id: "tint-style" }));
+  document.querySelector("meta[name=theme-color]")?.setAttribute("content", TINTS[tint()].accent);
+}
+function tints(changed = () => {}) {
+  const box = el("div", "", "tints");
+  box.setAttribute("role", "radiogroup");
+  box.setAttribute("aria-label", "Couleur");
+  box.append(...Object.entries(TINTS).map(([name, { accent }]) => {
+    const line = el("label"), dot = el("span");
+    dot.style.background = accent;
+    line.append(el("input", "", { type: "radio", name: "tint", checked: name === tint(), onchange: () => { localStorage.setItem("couleur", name); applyTint(); changed(); } }), dot, name[0].toUpperCase() + name.slice(1));
+    return line;
+  }));
+  return box;
+}
+if (typeof document !== "undefined" && document.head) applyTint();
+
 const lastByKey = (answers) => new Map([...answers].sort((a, b) => a.d.localeCompare(b.d)).map((a) => [`${a.t}${a.p}/${a.i}`, a]));
 
 // Les vrai ou faux (v) et les phrases à corriger (x) sont rangés avec les questions de quiz, et leurs réponses enregistrées comme celles du quiz.

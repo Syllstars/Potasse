@@ -21,7 +21,7 @@
 <aside>
   <div class="logo"><img src="../docs/icon-180.png" alt="" width="42" height="42"><h1>Potasse</h1></div>
   <button id="add" class="main">Ajouter un document</button>
-  <nav aria-label="Mes dossiers"><h2>Mes dossiers</h2><div id="folders"></div><button id="new" class="soft">+ Nouveau dossier</button></nav>
+  <nav aria-label="Mes dossiers"><h2>Mes dossiers</h2><div id="folders"></div><button id="new" class="soft">+ Nouveau dossier</button><button id="newBinder" class="soft">+ Nouveau classeur</button></nav>
   <div id="all" hidden><button id="pauseAll"></button><p class="soft" role="status"></p></div>
   <button id="update" class="main" hidden></button>
   <button id="settings" class="soft">Réglages</button>
@@ -49,6 +49,7 @@
         <button id="train" class="main">M'entraîner sur ce document</button>
         <button id="question">Poser une question</button>
         <button id="wifi">Envoyer vers l'iPhone</button>
+        <button id="toAnki" hidden>Envoyer vers Anki</button>
         <button id="renameFolder">Renommer le dossier</button>
         <details id="menu"><summary aria-label="Autres actions">•••</summary><div>
           <button id="rename">Renommer</button>
@@ -88,6 +89,8 @@
   <h2>Réglages</h2>
   <h3>Apparence</h3>
   <div id="theme" role="radiogroup" aria-label="Apparence"><label><input type="radio" name="theme" value="system"> Comme Windows</label><label><input type="radio" name="theme" value="light"> Clair</label><label><input type="radio" name="theme" value="dark"> Sombre</label></div>
+  <h3>Couleur</h3>
+  <div id="tint"></div>
   <h3>Taille du texte</h3>
   <div id="zoom" role="radiogroup" aria-label="Taille du texte"><label><input type="radio" name="zoom" value="1"> Normale</label><label><input type="radio" name="zoom" value="1.15"> Grande</label><label><input type="radio" name="zoom" value="1.3"> Très grande</label></div>
   <h3>Sauvegarde automatique</h3>
@@ -103,6 +106,9 @@
     <label><input type="checkbox" value="retard"> Un entraînement n'est pas fait depuis 3 jours</label>
     <label><input type="checkbox" value="telephone"> Le téléphone n'est plus à jour depuis 7 jours</label>
   </div>
+  <h3>Anki</h3>
+  <p class="soft">Facultatif. Si tu utilises Anki sur ce PC, un bouton « Envoyer vers Anki » apparaît sur tes dossiers et tes cours. Potasse n'envoie rien sur Internet.</p>
+  <button id="anki"></button>
   <h3>L'IA</h3>
   <p class="soft" id="ram"></p>
   <label id="gpuLine" class="soft" hidden><input type="checkbox" id="gpu"> Faire tourner l'IA sur la carte graphique, bien plus rapide (au prochain lancement de Potasse)</label>

@@ -6,6 +6,7 @@ let folderId; // identifiant du dossier ouvert, stable quand son nom change
 let playing = false; // un quiz, des exercices ou une copie sont ouverts : ne pas les remplacer
 let news = []; // quiz et examens jamais ouverts : { id, scope, kind }
 let advance = []; // avancement et réponses de tous les cours, pour les anneaux et la série de jours
+let ankiOn = false; // Anki est connecté dans les réglages
 let resting = false; // tout est en pause
 let made = [], behind = null, nag = true; // entraînements créés ; nouveautés pas encore envoyées au téléphone
 let makes = [], step = 0, effort = {}; // créations en cours ou en attente, dans l'ordre ; durée d'une étape de quiz, en ms, et des autres par rapport à elle
@@ -22,6 +23,10 @@ const empties = () => JSON.parse(localStorage.getItem("dossiers")) ?? [];
 const saveEmpties = (list) => localStorage.setItem("dossiers", JSON.stringify(list));
 const folders = () => sorted([...new Set([...decks.map((d) => d.folder).filter(Boolean), ...empties()])]);
 const inside = (f) => decks.filter((d) => d.folder === f);
+// Classeurs : ils regroupent des dossiers dans la colonne de gauche. Un dossier vide n'en a pas encore.
+const binderOf = (f) => inside(f)[0]?.classeur ?? "";
+const binders = () => sorted([...new Set(decks.map((d) => d.classeur).filter(Boolean))]);
+const closed = () => JSON.parse(localStorage.getItem("classeurs-fermes")) ?? [];
 const place = () => doc ? { scope: doc, ids: [doc] } : { scope: "dossier " + folder, ids: inside(folder).map((d) => d.id) };
 
 function go(to) {
@@ -70,6 +75,7 @@ on("#pauseAll", () => potasse.pauseAll(!resting));
 async function refresh() {
   const { ready, downloading, decks: found, news: fresh, paused: rest, busy, creating, step: ms, effort: rates, sets, unsent, alerts } = await potasse.state();
   resting = rest;
+  ankiOn = await potasse.anki();
   makes = creating;
   made = sets;
   behind = alerts.telephone === false ? null : unsent;
@@ -96,7 +102,7 @@ async function refresh() {
   $("#add").disabled = $("#new").disabled = !ready;
   $("#empty").hidden = !ready || here;
   $("#page").hidden = !ready || !here;
-  $("#folders").replaceChildren(...[...names, ...(loose.length ? [""] : [])].map((f) => {
+  const button = (f) => {
     const list = inside(f), sum = progress(advance.filter((d) => d.folder === f)), worked = sum.good + sum.again + sum.bad > 0;
     const b = row("folder", f || "À ranger", (list.some((d) => d.running) ? "En préparation" : many(list.length, "document")) + (sum.again + sum.bad ? ` · ${sum.again + sum.bad} à revoir` : ""), () => go({ folder: f, doc: null, screen: "home" }));
     if (f && worked) b.firstChild.replaceWith(ring(sum, 40));
@@ -104,7 +110,19 @@ async function refresh() {
     const n = list.reduce((sum, d) => sum + newIn(d), news.filter((s) => f && s.scope === "dossier " + f).length);
     if (n) { mark(b, n); b.lastChild.title = b.lastChild.textContent; b.lastChild.textContent = n; } // la colonne est étroite
     return b;
-  }));
+  };
+  const shut = closed(), groups = binders().map((name) => {
+    const box = el("details", "", { open: !shut.includes(name) }), head = el("summary"), edit = el("button", "", { title: "Modifier le classeur", onclick: (e) => { e.preventDefault(); run(() => editBinder(name))(); } });
+    edit.setAttribute("aria-label", `Modifier le classeur ${name}`);
+    edit.append(icon("exercices"));
+    head.append(el("b", name), edit);
+    box.ontoggle = () => localStorage.setItem("classeurs-fermes", JSON.stringify([...closed().filter((n) => n !== name), ...(box.open ? [] : [name])]));
+    box.append(head, ...names.filter((f) => binderOf(f) === name).map(button));
+    return box;
+  });
+  const others = [...names.filter((f) => !binderOf(f)).map(button), ...(loose.length ? [button("")] : [])];
+  $("#folders").replaceChildren(...groups, ...(groups.length && others.length ? [el("p", "Autres dossiers", "soft other")] : []), ...others);
+  $("#newBinder").hidden = !names.some((f) => inside(f).length);
   if (ready && here) await show();
 }
 
@@ -123,7 +141,8 @@ async function show() {
   $("#menu").hidden = !d && (!folder || inside(folder).length > 0);
   $("#rename").hidden = !d;
   $("#remove").hidden = !d && inside(folder).length > 0;
-  $("#wifi").disabled = !(d ? [d] : inside(folder)).some((x) => x.done);
+  $("#toAnki").hidden = !ankiOn || (!d && !inside(folder).length);
+  $("#toAnki").disabled = $("#wifi").disabled = !(d ? [d] : inside(folder)).some((x) => x.done);
   $("#train").disabled = $("#pdf").disabled = $("#web").disabled = !d?.done;
   $("#status").hidden = !reading || (!d.running && !d.waiting && d.done === d.total);
   $("#fiche").hidden = screen !== "fiche";
@@ -477,25 +496,26 @@ function result(node, { lignes, note, sur, conseil }, item) {
 }
 
 // Demande un nom, ou un choix parmi `choices`. Renvoie null si on annule.
-function ask({ title, note = "", choices = [], value = "", ok, placeholder = "" }) {
-  const box = $("#ask"), text = $("#text"), name = () => text.value.trim() || $("#choices :checked")?.value || "";
+// picked : cases déjà cochées. Avec lui, on choisit plusieurs dossiers en plus du nom, et la réponse est { name, picked }.
+function ask({ title, note = "", choices = [], value = "", ok, placeholder = "", picked }) {
+  const box = $("#ask"), text = $("#text"), name = () => text.value.trim() || (!picked && $("#choices :checked")?.value) || "";
   $("h2", box).textContent = title;
   $("p", box).textContent = note;
   $("#choices").replaceChildren(...choices.map((c) => {
-    const label = el("label"), radio = el("input", "", { type: "radio", name: "folder", value: c, checked: c === value, onchange: () => { text.value = ""; update(); } });
-    label.append(radio, icon("folder"), c);
+    const label = el("label"), radio = el("input", "", picked ? { type: "checkbox", value: c, checked: picked.includes(c) } : { type: "radio", name: "folder", value: c, checked: c === value, onchange: () => { text.value = ""; update(); } });
+    label.append(radio, ...(picked ? [el("span", "", "tick")] : []), icon("folder"), c);
     return label;
   }));
-  text.value = choices.includes(value) ? "" : value;
+  text.value = !picked && choices.includes(value) ? "" : value;
   text.placeholder = placeholder;
   text.setAttribute("aria-label", placeholder || title);
   const button = $(".main", box), update = () => { button.textContent = ok; button.disabled = !name(); };
-  text.oninput = () => { if (text.value.trim()) for (const r of box.querySelectorAll(":checked")) r.checked = false; update(); };
+  text.oninput = () => { if (!picked && text.value.trim()) for (const r of box.querySelectorAll(":checked")) r.checked = false; update(); };
   update();
   box.returnValue = "";
   box.showModal();
-  if (!choices.length) text.select();
-  return new Promise((done) => { box.onclose = () => done(box.returnValue ? name() : null); });
+  if (!choices.length || picked) text.select();
+  return new Promise((done) => { box.onclose = () => done(!box.returnValue ? null : picked ? { name: name(), picked: [...$("#choices").querySelectorAll(":checked")].map((c) => c.value) } : name()); });
 }
 // Entrée valide le formulaire, au lieu du premier bouton (Annuler).
 $("#text").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#ask .main").click(); } };
@@ -531,6 +551,19 @@ on("#new", async () => {
   if (!name) return;
   saveEmpties([...new Set([...empties(), name])]);
   await go({ folder: name, doc: null, screen: "home" });
+});
+async function editBinder(from) {
+  const list = folders().filter((f) => inside(f).length);
+  const to = await ask({ title: from ? "Modifier le classeur" : "Nouveau classeur", note: from ? "Décoche tous les dossiers pour supprimer le classeur. Les dossiers restent." : "Coche les dossiers à ranger dedans.", choices: list, picked: from ? list.filter((f) => binderOf(f) === from) : [], value: from ?? "", ok: from ? "Enregistrer" : "Créer", placeholder: "Nom du classeur, par exemple Sciences" });
+  if (!to) return;
+  if (!from && !to.picked.length) throw new Error("Coche au moins un dossier à ranger dans le classeur.");
+  await potasse.setBinder({ from, name: to.name, folders: to.picked });
+  await refresh();
+}
+on("#newBinder", () => editBinder());
+on("#toAnki", async () => {
+  const n = await potasse.sendAnki(place().ids.filter((id) => decks.find((d) => d.id === id).done));
+  toast(`${many(n, "carte")} pour Anki. Il s'ouvre : clique sur «\u00a0Importer\u00a0».`);
 });
 on("#back", () => {
   if (playing && !DIRECT[screen]) return go({});
@@ -644,12 +677,16 @@ const openNews = ({ scope, kind }) => { $("#toast").hidden = true; return go(sco
 potasse.onReady((item) => {
   if (item.open) return run(() => openNews(item))();
   if (!playing && place().scope === item.scope && screen === (item.kind ?? "fiche")) return;
-  $("#toast p").textContent = item.text;
-  $("#toast .main").onclick = run(() => openNews(item));
+  toast(item.text, run(() => openNews(item)));
+});
+function toast(text, open) {
+  $("#toast p").textContent = text;
+  $("#toast .main").hidden = !open;
+  $("#toast .main").onclick = open;
   $("#toast").hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 12000);
-});
+}
 $("#toast button:last-child").onclick = () => { $("#toast").hidden = true; };
 on("#rename", async () => {
   const name = await ask({ title: "Renommer le document", value: $("#name").textContent, ok: "Renommer" });
@@ -718,8 +755,11 @@ $("#gpu").onchange = (e) => act("", async () => { await potasse.useGpu(e.target.
 // Petit guide : tout seul au premier lancement, puis depuis les réglages.
 $("#closeGuide").onclick = () => { localStorage.setItem("guide", "vu"); $("#guide").close(); };
 $("#showGuide").onclick = () => { $("#options").close(); $("#guide").showModal(); };
-on("#settings", async () => { $(`#zoom [value="${await potasse.zoom()}"]`).checked = true; $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; await showModels(); $("#options").showModal(); });
+on("#settings", async () => { $(`#zoom [value="${await potasse.zoom()}"]`).checked = true; $(`#theme [value=${await potasse.theme()}]`).checked = true; $("#optionsStatus").textContent = ""; showAnki(); await showModels(); $("#options").showModal(); });
 $("#alerts").onchange = (e) => potasse.setAlert(e.target.value, e.target.checked).catch(fail);
+$("#tint").append(tints(() => { shown = undefined; refresh().catch(fail); }));
+const showAnki = () => { $("#anki").textContent = ankiOn ? "Déconnecter Anki" : "Connecter Anki"; };
+$("#anki").onclick = () => act("", async () => { ankiOn = await potasse.anki(!ankiOn); showAnki(); return ankiOn ? "Anki est connecté : ouvre un dossier, puis clique sur « Envoyer vers Anki »." : "Anki est déconnecté. Tes cartes déjà envoyées restent dans Anki."; });
 $("#theme").onchange = (e) => potasse.theme(e.target.value).catch(fail);
 
 // Version affichée, et bouton seulement s'il y en a une plus récente. Sans Internet, l'application ne dit pas qu'elle est à jour.

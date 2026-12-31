@@ -1,5 +1,5 @@
 // Potasse sur téléphone. Les cours et les réponses restent dans la mémoire de cette page, sur le téléphone.
-const VERSION = "1.3.0"; // la même que dans sw.js
+const VERSION = "1.4.0"; // la même que dans sw.js
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -93,9 +93,10 @@ async function addCourse(data) {
     // Les cours du même dossier, même s'il porte un autre nom ici. Sans identifiant : reçus par une ancienne version.
     const same = (c) => folderId ? c.folderId === folderId || (!c.folderId && !!mine?.folder && !mine.folderId && c.folder === mine.folder) : folderId === undefined && c.id === id;
     const local = courses().find((c) => c.folder && same(c));
-    let spot = { folder: deck.folder, folderId, folderDate: deck.folderDate ?? "" };
+    const binder = { classeur: deck.classeur ?? local?.classeur }; // un PC en 1.3.0 ou avant n'en envoie pas
+    let spot = { folder: deck.folder, folderId, folderDate: deck.folderDate ?? "", ...binder };
     if (deck.folder && local && (local.folderDate ?? "") > spot.folderDate) {
-      spot = { folder: local.folder, folderId, folderDate: local.folderDate, renamed: true };
+      spot = { folder: local.folder, folderId, folderDate: local.folderDate, renamed: true, ...binder };
       kept["dossier " + deck.folder] = "dossier " + local.folder;
     } else if (folderId && local) moveSets(local.folder, deck.folder);
     save("cours", [{ id, name, ...spot }, ...courses().filter((c) => c.id !== id).map((c) => (folderId && same(c) ? { ...c, ...spot } : c))]);
@@ -183,18 +184,20 @@ function home() {
   top("Potasse");
   const list = courses().sort((a, b) => byName(a.name, b.name));
   const folders = [...new Set(list.map((c) => c.folder).filter(Boolean))].sort(byName);
+  // Classeurs du PC, les dossiers sans classeur à la fin.
+  const binderOf = (f) => list.find((c) => c.folder === f)?.classeur ?? "", binders = [...new Set(folders.map(binderOf))].sort((a, b) => !a - !b || byName(a, b));
   const waiting = lateSets(), old = Math.floor((Date.now() - Date.parse(load("import", new Date().toISOString()))) / 864e5);
   const from = (s) => (s.scope.startsWith("dossier ") ? s.scope.slice(8) : shelf.get(s.scope)?.name ?? "");
   main.replaceChildren(update, ...(waiting.length ? [lateBox(waiting, from, openLate, home)] : []),
     ...(list.length && old >= 7 && alertOn("telephone") ? [el("p", `Dernier envoi du PC il y a ${old} jours. S'il y a du nouveau sur le PC, renvoie tes cours vers l'iPhone.`, "box")] : []),
-    ...(list.length ? [streakBox(list.map((c) => load1(c.id)))] : []), ...folders.map((folder) => {
+    ...(list.length ? [streakBox(list.map((c) => load1(c.id)))] : []), ...binders.flatMap((name) => [...(name || binders.length > 1 ? [el("h2", name || "Autres dossiers", "binder")] : []), ...folders.filter((f) => binderOf(f) === name).map((folder) => {
     const inside = list.filter((c) => c.folder === folder), sum = progress(inside.map((c) => load1(c.id)));
     const b = el("button", "", { className: "folder", onclick: () => openFolder(folder) }), words = el("div", folder);
     words.append(el("small", `${plural(inside.length, "document")} · ${progressText(sum)}`));
     b.append(ring(sum, 52), words);
     const scopes = ["dossier " + folder, ...list.filter((c) => c.folder === folder).map((c) => c.id)];
     return mark(b, fresh((s) => scopes.includes(s.scope)) + scopes.filter(isNew).length);
-  }), ...list.filter((c) => !c.folder).map(courseButton));
+  })]), ...list.filter((c) => !c.folder).map(courseButton));
   if (!list.length) main.append(el("p", "Aucun cours pour l'instant. Ajoute celui que tu as préparé sur le PC."));
   if (!list.length && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent))
     main.append(el("p", "D'abord, installe Potasse : touche Partager, puis « Sur l'écran d'accueil », et ouvre-le depuis son icône.", { className: "box" }));
@@ -202,7 +205,7 @@ function home() {
   main.append(el("button", "Ajouter un cours", { className: "main", onclick: () => { $("add-status").textContent = ""; $("add").showModal(); } }));
   if (!list.length) main.append(el("button", "Essayer avec un exemple", { className: "button", onclick: async () => { await addCourse(readCourse(await (await fetch("exemple.json")).text())); home(); } }));
   if (list.length) main.append(el("button", "Rappels", { className: "button", onclick: reminder }));
-  main.append(el("h2", "Taille du texte"), sizes(), about);
+  main.append(el("h2", "Taille du texte"), sizes(), el("h2", "Couleur"), tints(), about);
 }
 
 // Rappel dans le calendrier de l'iPhone : lui seul peut prévenir quand Potasse est fermé, sans serveur.

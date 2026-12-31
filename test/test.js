@@ -23,6 +23,9 @@ import { treeSVG } from "./arbre.js";
 import { finder, linker } from "../lib/passage.js";
 import { withOCR, readImage } from "../lib/ocr.js";
 import { linked, toHTML, toPhone } from "../lib/export.js";
+import { toAnki, notes } from "../lib/anki.js";
+import { DatabaseSync } from "node:sqlite";
+import { unzipSync } from "fflate";
 import { title } from "../lib/title.js";
 import { minutesLeft, newPace } from "../lib/pace.js";
 import { unsent } from "../lib/rappel.js";
@@ -470,4 +473,21 @@ test("explique pourquoi la réponse donnée est fausse", () => {
   assert.equal(pair("L'extrait dit que cette récolte est désastreuse et mauvaise."), "Le cours dit que cette récolte est désastreuse et mauvaise.");
   assert.equal(pair("Le cours dit que la récolte de 1790 est mauvaise."), undefined);
   assert.equal(pair("La récolte de 1788 est bonne."), undefined);
+});
+
+test("prépare un paquet Anki, avec des identifiants qui ne changent pas", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "anki-")), out = path.join(dir, "a.apkg");
+  const deck = { id: "d", name: "Ordres", folder: "Histoire", unit: "page", chunks: [{ from: 3, to: 3, text: "Il y a trois ordres dans la société." }], parts: [{ from: 3, to: 3, titre: "1789", carte: null, exercices: [], cartes: [{ question: "a < b ?", reponse: "oui" }],
+    quiz: [{ question: "Fausse", choix: ["a", "b"], bonne: 0, retire: true }, { question: "Il y a deux ordres.", choix: ["Vrai", "Faux"], bonne: 1, explication: "Il y a trois ordres dans la société." }] }] };
+  assert.deepEqual(notes(deck).map((n) => n[0]), ["potasse/d/c0/0", "potasse/d/q0/1"]);
+  assert.match(notes(deck)[0][1], /^a &#60; b/);
+  assert.match(notes(deck)[1].join(), /<b>Faux<\/b>.*Ordres, page 3.*trois ordres/s);
+  assert.equal(toAnki([deck], out), 2);
+  assert.deepEqual(fs.readdirSync(dir), ["a.apkg"]); // la base de travail est effacée
+  fs.writeFileSync(path.join(dir, "a.db"), unzipSync(fs.readFileSync(out))["collection.anki2"]);
+  const db = new DatabaseSync(path.join(dir, "a.db"));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM cards JOIN notes ON notes.id = nid").get().n, 2);
+  assert.deepEqual(Object.values(JSON.parse(db.prepare("SELECT decks FROM col").get().decks)).map((d) => d.name), ["Default", "Potasse::Histoire::Ordres"]);
+  db.close();
+  assert.equal(toAnki([{ ...deck, parts: [] }], out), 0);
 });

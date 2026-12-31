@@ -4,7 +4,7 @@ const call = (name) => async (...args) => {
   if (error) throw new Error(error);
   return value;
 };
-const names = ["state", "download", "models", "useModel", "useGpu", "addModel", "removeModel", "backup", "restore", "pick", "add", "open", "resume", "stop", "first", "pauseAll", "avancement", "question", "zoom", "backupInfo", "backupFolder", "remove", "rename", "setFolder", "renameFolder", "removeFolder", "bilan", "study", "answer", "readAnswer", "correct", "sets", "createSet", "createAll", "cancelCreating", "scored", "removeSet", "addAnnale", "removeAnnale", "openTransfer", "closeTransfer", "allowPhone", "firewallStatus", "payload", "results", "version", "update", "seen", "theme", "setAlert", "exportPhone", "exportPDF"];
+const names = ["state", "download", "models", "useModel", "useGpu", "addModel", "removeModel", "backup", "restore", "pick", "add", "open", "resume", "stop", "first", "pauseAll", "avancement", "question", "zoom", "backupInfo", "backupFolder", "remove", "rename", "setFolder", "renameFolder", "removeFolder", "bilan", "study", "answer", "readAnswer", "correct", "sets", "createSet", "createAll", "cancelCreating", "scored", "removeSet", "addAnnale", "removeAnnale", "openTransfer", "closeTransfer", "allowPhone", "firewallStatus", "payload", "results", "version", "update", "seen", "theme", "setAlert", "setBinder", "anki", "sendAnki", "exportPhone", "exportPDF"];
 contextBridge.exposeInMainWorld("potasse", {
   ...Object.fromEntries(names.map((n) => [n, call(n)])),
   paths: (files) => [...files].map((f) => webUtils.getPathForFile(f)),

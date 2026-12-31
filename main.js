@@ -1,3 +1,4 @@
+import { toAnki } from "./lib/anki.js";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, powerSaveBlocker, shell } from "electron";
 import fs from "node:fs";
 import os from "node:os";
@@ -85,7 +86,7 @@ let job; // fiche en préparation : { id, controller }
 const waiting = []; // fiches qui attendent leur tour
 const send = (...args) => win && !win.isDestroyed() && win.webContents.send(...args);
 
-const summary = ({ id, name, named, folder = "", folderId, date, neuf, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id), neuf: !!neuf });
+const summary = ({ id, name, named, folder = "", folderId, classeur = "", date, neuf, parts, chunks }) => ({ id, name: title({ name, named, folder }), folder, folderId, classeur, date, done: parts.length, total: chunks.length, running: job?.id === id, waiting: waiting.includes(id), neuf: !!neuf });
 const withTimes = (decks) => {
   const queue = [job?.id, ...waiting].map((id) => decks.find((d) => d.id === id)).filter(Boolean).map((d) => ({ id: d.id, left: d.total - d.done }));
   return decks.map((d) => ({ ...d, minutes: settings.paused ? 0 : minutesLeft(queue, d.id, settings.pace) }));
@@ -383,8 +384,20 @@ const count = (n) => `${n} document${n > 1 ? "s" : ""}`;
 const sameName = (a = "", b = "") => a.toLowerCase() === b.toLowerCase();
 function place(name) {
   const folder = label(name), known = folder && all().find((d) => sameName(d.folder, folder));
-  if (known) return { folder: known.folder, folderId: known.folderId, folderDate: known.folderDate };
-  return folder ? { folder, folderId: randomUUID(), folderDate: new Date().toISOString() } : { folder: "", folderId: undefined, folderDate: undefined };
+  if (known) return { folder: known.folder, folderId: known.folderId, folderDate: known.folderDate, classeur: known.classeur };
+  return folder ? { folder, folderId: randomUUID(), folderDate: new Date().toISOString(), classeur: undefined } : { folder: "", folderId: undefined, folderDate: undefined, classeur: undefined };
+}
+
+// Un classeur regroupe des dossiers. Comme le dossier, il est écrit dans chaque cours : il suit les sauvegardes et le téléphone.
+// from : son ancien nom, ou rien pour un nouveau. Les dossiers qui n'y sont plus n'ont plus de classeur.
+function setBinder({ from, name, folders }) {
+  const wanted = label(name), to = all().find((d) => d.classeur !== from && sameName(d.classeur, wanted))?.classeur ?? wanted;
+  if (!to) return;
+  for (const deck of all()) {
+    const classeur = deck.folder && folders.includes(deck.folder) ? to : from && deck.classeur === from ? undefined : deck.classeur;
+    if (classeur !== deck.classeur) write({ ...deck, classeur });
+  }
+  send("change");
 }
 
 // Les quiz, examens et annales du dossier suivent son nouveau nom, même ceux en cours de création.
@@ -612,6 +625,17 @@ const api = {
   closeTransfer,
   allowPhone: () => allowPhone(process.execPath),
   firewallStatus: () => firewallStatus().catch(() => ({ rule: null, closed: false, others: [] })),
+  setBinder: ({ from, name, folders }) => setBinder({ from, name, folders: folders.map(String) }),
+  anki: (on) => { if (typeof on === "boolean") saveSettings({ anki: on }); return settings.anki === true; },
+  // Windows ouvre le paquet avec Anki, qui demande de confirmer l'import.
+  sendAnki: async (ids) => {
+    const decks = ids.map(read).map(view), one = decks.length === 1 ? decks[0].name : decks[0]?.folder || "cours", dir = path.join(DATA, "anki");
+    fs.mkdirSync(dir, { recursive: true });
+    const to = path.join(dir, `Potasse - ${one.replace(/[<>:"/\\|?*]/g, "-")}.apkg`), count = toAnki(decks, to);
+    if (!count) throw new Error("Il n'y a pas encore de carte à envoyer : attends que le cours soit prêt.");
+    if (await shell.openPath(to)) { shell.showItemInFolder(to); throw new Error("Windows n'a pas trouvé Anki. Ouvre Anki, puis fais glisser dedans le fichier qui vient de s'afficher."); }
+    return count;
+  },
   exportPhone: (id) => save(id, "html", (deck) => toHTML(deck, { narrow: true })),
   exportPDF: (id) => save(id, "pdf", pdf),
 };
